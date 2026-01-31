@@ -10,3 +10,10 @@ ABC Corporation has 200+ employees across 5 departments experiencing:
 3. Version confusion from scattered files
 4. No audit trail of document access
 Your solution will centralize document management with proper access control and searchability.
+
+# Skeleton
+
+1. main
+2. dev
+3. backend
+4. frontend
