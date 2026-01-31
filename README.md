@@ -18,6 +18,8 @@ Your solution will centralize document management with proper access control and
 3. backend tech stack
     - laravel 12
     - laravel herd for serve
+    - https://fakerphp.org/ - localise my data
+    - 
 4. frontend
     - ReactJS
     - Vite build tool
