@@ -23,5 +23,5 @@ Your solution will centralize document management with proper access control and
     - Vite build tool
     - React Router for navigation
     - Axios for HTTP requests
-    - Tailwind CSS for styling
+    - Tailwind CSS v4.1.18 for styling
     - Environment variables for configuration
