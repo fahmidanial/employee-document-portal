@@ -58,9 +58,9 @@ class DocumentFactory extends Factory
             'file_path' => 'documents/' . fake()->uuid() . '.' . $selectedType,
             'file_type' => $selectedType,
             'file_size' => fake()->numberBetween(1024, 10485760), // 1KB to 10MB
-            'category_id' => DocumentCategory::inRandomOrder()->first()?->id ?? DocumentCategory::factory(),
-            'department_id' => Department::inRandomOrder()->first()?->id ?? Department::factory(),
-            'uploaded_by' => User::inRandomOrder()->first()?->id ?? User::factory(),
+            'category_id' => DocumentCategory::inRandomOrder()->first()?->id ?? throw new \RuntimeException('No document categories exist. Run DatabaseSeeder first.'),
+            'department_id' => Department::inRandomOrder()->first()?->id ?? throw new \RuntimeException('No departments exist. Run DatabaseSeeder first.'),
+            'uploaded_by' => User::inRandomOrder()->first()?->id ?? throw new \RuntimeException('No users exist. Run DatabaseSeeder first.'),
             'access_level' => fake()->randomElement([
                 'public',
                 'public',
