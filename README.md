@@ -10,3 +10,18 @@ ABC Corporation has 200+ employees across 5 departments experiencing:
 3. Version confusion from scattered files
 4. No audit trail of document access
 Your solution will centralize document management with proper access control and searchability.
+
+# Skeleton
+
+1. main
+2. dev
+3. backend tech stack
+    - laravel 12
+    - laravel herd for serve
+4. frontend
+    - ReactJS
+    - Vite build tool
+    - React Router for navigation
+    - Axios for HTTP requests
+    - Tailwind CSS v4.1.18 for styling
+    - Environment variables for configuration
