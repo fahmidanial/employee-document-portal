@@ -19,3 +19,9 @@ Your solution will centralize document management with proper access control and
     - laravel 12
     - laravel herd for serve
 4. frontend
+    - ReactJS
+    - Vite build tool
+    - React Router for navigation
+    - Axios for HTTP requests
+    - Tailwind CSS for styling
+    - Environment variables for configuration
