@@ -1,0 +1,6 @@
+name: local
+variables:
+  - name: base_url
+    value: https://backend.test
+  - name: token
+    value: ""
