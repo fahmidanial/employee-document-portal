@@ -1,0 +1,22 @@
+info:
+  name: Login
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{base_url}}/api/v1/login"
+  headers:
+    - name: Accept
+      value: application/json
+  body:
+    type: json
+    data: '{ "email": "human.resources.manager@example.com", "password": "password" }'
+  auth:
+    type: bearer
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
