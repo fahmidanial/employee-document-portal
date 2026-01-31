@@ -2,24 +2,56 @@
 
 namespace Database\Seeders;
 
+use App\Models\Department;
+use App\Models\Document;
+use App\Models\DocumentCategory;
 use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Hash;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
     /**
      * Seed the application's database.
      */
     public function run(): void
     {
-        // User::factory(10)->create();
+        $departments = collect(['Human Resources', 'Finance', 'Information Technology', 'Marketing', 'Operations'])
+            ->map(function ($name) {
+                return Department::firstOrCreate(['name' => $name]);
+            });
+
+        $categories = collect(['Policy', 'Report', 'Template', 'Guide', 'Form', 'Other'])
+            ->map(function ($title) {
+                return DocumentCategory::firstOrCreate(
+                    ['title' => $title],
+                    ['description' => $title . ' Description']
+                );
+            });
 
         User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
+            'name' => 'Admin User',
+            'email' => 'admin@example.com',
+            'password' => Hash::make('password'),
+            'department_id' => null,
         ]);
+
+        $departments->take(4)->each(function ($dept) {
+            User::factory()->create([
+                'name' => $dept->name . ' Manager',
+                'email' => strtolower(str_replace(' ', '.', $dept->name)) . '.manager@example.com',
+                'password' => Hash::make('password'),
+                'department_id' => $dept->id,
+            ]);
+        });
+
+        User::factory()->count(7)->create([
+            'password' => Hash::make('password'),
+        ]);
+
+        // Documents: 30 total with exact 50/30/20 split
+        Document::factory()->count(15)->create(['access_level' => 'public']);     // 50%
+        Document::factory()->count(9)->create(['access_level' => 'department']);  // 30%
+        Document::factory()->count(6)->create(['access_level' => 'private']);     // 20%
     }
 }
