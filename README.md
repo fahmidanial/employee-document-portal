@@ -15,5 +15,6 @@ Your solution will centralize document management with proper access control and
 
 1. main
 2. dev
-3. backend
+3. backend tech stack
+    - laravel 12
 4. frontend
