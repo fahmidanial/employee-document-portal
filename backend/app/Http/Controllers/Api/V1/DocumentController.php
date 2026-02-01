@@ -41,11 +41,15 @@ class DocumentController extends Controller
             'description' => 'nullable|string',
             'category_id' => 'required|exists:document_categories,id',
             'access_level' => 'required|in:public,department,private',
+            'department_id' => $request->user()->department_id ? 'nullable' : 'required|exists:departments,id',
         ]);
 
         $deptId = $request->user()->department_id;
-        if ($request->user()->isAdmin() && $request->has('department_id')) {
-            $deptId = $request->department_id;
+
+        // If Admin (or user with no dept) provides a department_id, use it.
+        // Validation above ensures that if they have no dept, they MUST provide one.
+        if ($request->has('department_id')) {
+            $deptId = $validated['department_id'];
         }
 
         $document = Document::create([
