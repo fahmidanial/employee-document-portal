@@ -19,6 +19,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::get('/user', [AuthController::class, 'user']);
 
+        Route::get('documents/{document}/download', [\App\Http\Controllers\Api\V1\DocumentController::class, 'download']);
         Route::apiResource('documents', \App\Http\Controllers\Api\V1\DocumentController::class);
     });
 });

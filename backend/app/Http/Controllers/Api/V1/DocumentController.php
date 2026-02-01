@@ -93,10 +93,43 @@ class DocumentController extends Controller
         return response()->json($document->load(['category', 'department', 'uploader']));
     }
 
+    public function update(Request $request, Document $document)
+    {
+        Gate::authorize('update', $document);
+
+        $validated = $request->validate([
+            'title' => 'sometimes|string|max:255',
+            'description' => 'nullable|string',
+            'category_id' => 'sometimes|exists:document_categories,id',
+            'access_level' => 'sometimes|in:public,department,private',
+        ]);
+
+        $document->update($validated);
+
+        return response()->json($document);
+    }
+
     public function destroy(Document $document)
     {
         Gate::authorize('delete', $document);
         $document->delete();
         return response()->json(['message' => 'Document deleted successfully']);
+    }
+
+    public function download(Document $document)
+    {
+        Gate::authorize('view', $document);
+
+        // Increment download count
+        $document->increment('download_count');
+
+        // Check if file exists (in dummy environment it won't)
+        // In real app: return Storage::download($document->file_path, $document->file_name);
+
+        return response()->json([
+            'message' => 'Download started',
+            'file_url' => url('storage/' . $document->file_path),
+            'download_count' => $document->download_count
+        ]);
     }
 }
