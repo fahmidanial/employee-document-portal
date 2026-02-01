@@ -5,13 +5,13 @@ meta {
 }
 
 get {
-  url: {{baseUrl}}/api/v1/documents?page=2
+  url: {{baseUrl}}/api/v1/documents
   body: none
   auth: bearer
 }
 
 params:query {
-  page: 2
+  ~page: 2
 }
 
 auth:bearer {

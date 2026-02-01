@@ -5,15 +5,15 @@ meta {
 }
 
 get {
-  url: {{baseUrl}}/api/v1/documents?search=mesyuarat&per_page=all
+  url: {{baseUrl}}/api/v1/documents
   body: none
   auth: bearer
 }
 
 params:query {
-  search: mesyuarat
-  per_page: all
-  ~category_id:  2
+  ~search: kakitangan
+  ~per_page: all
+  ~category_id: 2
   ~department_id: 1
 }
 
