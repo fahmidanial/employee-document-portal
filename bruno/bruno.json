@@ -1,9 +1,9 @@
 {
-    "version": "1",
-    "name": "Employee Document Portal",
-    "type": "collection",
-    "ignore": [
-        ".git",
-        "node_modules"
-    ]
+  "version": "1",
+  "name": "employee-document-portal",
+  "type": "collection",
+  "ignore": [
+    ".git",
+    "node_modules"
+  ]
 }
