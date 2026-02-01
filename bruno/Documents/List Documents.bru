@@ -1,0 +1,19 @@
+meta {
+  name: List Documents
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/documents?page=2
+  body: none
+  auth: bearer
+}
+
+params:query {
+  page: 2
+}
+
+auth:bearer {
+  token: {{token}}
+}

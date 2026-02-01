@@ -1,0 +1,9 @@
+{
+    "version": "1",
+    "name": "Employee Document Portal",
+    "type": "collection",
+    "ignore": [
+        ".git",
+        "node_modules"
+    ]
+}
