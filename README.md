@@ -15,7 +15,7 @@ Your solution will centralize document management with proper access control and
 
 1. main
 2. dev
-3. backend tech stack
+3. backend
     - laravel 12
     - laravel herd for serve
     - https://fakerphp.org/ - localise my data
