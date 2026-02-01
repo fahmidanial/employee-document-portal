@@ -18,5 +18,12 @@ Route::prefix('v1')->group(function () {
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::get('/user', [AuthController::class, 'user']);
+
+        Route::get('documents/{document}/download', [\App\Http\Controllers\Api\V1\DocumentController::class, 'download']);
+        Route::apiResource('documents', \App\Http\Controllers\Api\V1\DocumentController::class);
+
+        // Master Data
+        Route::get('departments', [\App\Http\Controllers\Api\V1\DepartmentController::class, 'index']);
+        Route::get('categories', [\App\Http\Controllers\Api\V1\DocumentCategoryController::class, 'index']);
     });
 });

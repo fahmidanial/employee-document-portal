@@ -34,6 +34,7 @@ class DatabaseSeeder extends Seeder
             'email' => 'admin@example.com',
             'password' => Hash::make('password'),
             'department_id' => null,
+            'role' => 'admin',
         ]);
 
         $departments->take(4)->each(function ($dept) {
@@ -42,11 +43,13 @@ class DatabaseSeeder extends Seeder
                 'email' => strtolower(str_replace(' ', '.', $dept->name)) . '.manager@example.com',
                 'password' => Hash::make('password'),
                 'department_id' => $dept->id,
+                'role' => 'manager',
             ]);
         });
 
         User::factory()->count(7)->create([
             'password' => Hash::make('password'),
+            'role' => 'employee',
         ]);
 
         // Documents: 30 total with exact 50/30/20 split
