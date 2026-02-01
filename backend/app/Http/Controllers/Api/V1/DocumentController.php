@@ -1,0 +1,79 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Models\Document;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+
+class DocumentController extends Controller
+{
+    public function index(Request $request)
+    {
+        $query = Document::query();
+
+        $user = $request->user();
+
+        if ($user->isAdmin()) {
+        } elseif ($user->isManager()) {
+            $query->where(function ($q) use ($user) {
+                $q->where('access_level', 'public')
+                    ->orWhere('department_id', $user->department_id);
+            });
+        } else {
+            $query->where('access_level', 'public');
+        }
+
+        if ($request->has('category_id')) {
+            $query->where('category_id', $request->category_id);
+        }
+
+        return response()->json($query->with(['category', 'department', 'uploader'])->paginate(10));
+    }
+
+    public function store(Request $request)
+    {
+        Gate::authorize('create', Document::class);
+
+        $validated = $request->validate([
+            'title' => 'required|string|max:255',
+            'description' => 'nullable|string',
+            'category_id' => 'required|exists:document_categories,id',
+            'access_level' => 'required|in:public,department,private',
+        ]);
+
+        $deptId = $request->user()->department_id;
+        if ($request->user()->isAdmin() && $request->has('department_id')) {
+            $deptId = $request->department_id;
+        }
+
+        $document = Document::create([
+            'title' => $validated['title'],
+            'description' => $validated['description'] ?? '',
+            'category_id' => $validated['category_id'],
+            'department_id' => $deptId,
+            'uploaded_by' => $request->user()->id,
+            'access_level' => $validated['access_level'],
+            'file_name' => 'dummy.pdf',//dummy detail for test
+            'file_path' => 'documents/dummy.pdf',
+            'file_type' => 'pdf',
+            'file_size' => 1024,
+        ]);
+
+        return response()->json($document, 201);
+    }
+
+    public function show(Document $document)
+    {
+        Gate::authorize('view', $document);
+        return response()->json($document->load(['category', 'department', 'uploader']));
+    }
+
+    public function destroy(Document $document)
+    {
+        Gate::authorize('delete', $document);
+        $document->delete();
+        return response()->json(['message' => 'Document deleted successfully']);
+    }
+}

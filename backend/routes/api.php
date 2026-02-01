@@ -18,5 +18,7 @@ Route::prefix('v1')->group(function () {
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::get('/user', [AuthController::class, 'user']);
+
+        Route::apiResource('documents', \App\Http\Controllers\Api\V1\DocumentController::class);
     });
 });
