@@ -29,7 +29,26 @@ class DocumentController extends Controller
             $query->where('category_id', $request->category_id);
         }
 
-        return response()->json($query->with(['category', 'department', 'uploader'])->paginate(10));
+        if ($request->has('department_id')) {
+            $query->where('department_id', $request->department_id);
+        }
+
+        if ($request->has('search')) {
+            $search = $request->search;
+            $query->where(function ($q) use ($search) {
+                $q->where('title', 'ilike', "%{$search}%")
+                    ->orWhere('description', 'ilike', "%{$search}%");
+            });
+        }
+
+        // Return Result (Paginated or All)
+        $perPage = $request->input('per_page', 10);
+
+        if ($perPage === 'all') {
+            return response()->json($query->with(['category', 'department', 'uploader'])->get());
+        }
+
+        return response()->json($query->with(['category', 'department', 'uploader'])->paginate((int) $perPage));
     }
 
     public function store(Request $request)
