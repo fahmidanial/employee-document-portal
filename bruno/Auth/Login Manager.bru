@@ -1,0 +1,28 @@
+meta {
+  name: Login Manager
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/v1/login
+  body: json
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+body:json {
+  {
+    "email": "human.resources.manager@example.com",
+    "password": "password"
+  }
+}
+
+script:post-response {
+  if (res.body.token) {
+    bru.setEnvVar("token", res.body.token);
+  }
+}

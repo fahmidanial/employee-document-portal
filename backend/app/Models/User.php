@@ -25,7 +25,23 @@ class User extends Authenticatable
         'email',
         'password',
         'department_id',
+        'role',
     ];
+
+    public function isAdmin(): bool
+    {
+        return $this->role === 'admin';
+    }
+
+    public function isManager(): bool
+    {
+        return $this->role === 'manager';
+    }
+
+    public function isEmployee(): bool
+    {
+        return $this->role === 'employee';
+    }
 
     /**
      * The attributes that should be hidden for serialization.

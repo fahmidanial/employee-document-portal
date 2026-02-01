@@ -1,0 +1,33 @@
+meta {
+  name: Login Employee
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/v1/login
+  body: json
+  auth: inherit
+}
+
+headers {
+  Accept: application/json
+}
+
+body:json {
+  {
+    "email": "nelson99@example.net",
+    "password": "password"
+  }
+}
+
+script:post-response {
+  if (res.body.token) {
+    bru.setEnvVar("token", res.body.token);
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

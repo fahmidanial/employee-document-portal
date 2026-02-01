@@ -1,0 +1,22 @@
+meta {
+  name: Update Document
+  type: http
+  seq: 5
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/documents/1
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "title": "Updated Title-1",
+    "description": "Updated Description"
+  }
+}
