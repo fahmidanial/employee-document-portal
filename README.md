@@ -11,19 +11,77 @@ ABC Corporation has 200+ employees across 5 departments experiencing:
 4. No audit trail of document access
 Your solution will centralize document management with proper access control and searchability.
 
-# Skeleton
+# 🚀 Backend (Laravel 12)
 
-1. main
-2. dev
-3. backend
-    - laravel 12
-    - laravel herd for serve
-    - https://fakerphp.org/ - localise my data
-    - bruno yaml config
-4. frontend
-    - ReactJS
-    - Vite build tool
-    - React Router for navigation
-    - Axios for HTTP requests
-    - Tailwind CSS v4.1.18 for styling
-    - Environment variables for configuration
+The backend provides a secure REST API with RBAC, document management, and advanced search/filtering.
+
+### 🛠️ Tech Stack
+- **Framework:** Laravel 12
+- **Authentication:** Laravel Sanctum
+- **Database:** PostgreSQL
+- **Data Seeding:** Custom localized data using [Faker](https://fakerphp.org/).
+- **Server:** Recommended to use [Laravel Herd](https://herd.laravel.com/).
+
+### 📦 Setup & Installation
+1. `cd backend`
+2. `composer install`
+3. `cp .env.example .env` (Configure your database)
+4. `php artisan migrate --seed`
+5. Serve using Laravel Herd or `php artisan serve`.
+
+### 🔍 Testing with Bruno
+We use **Bruno** for API testing. The collection is located in `/bruno`.
+1. Open the `/bruno` folder in [Bruno](https://www.usebruno.com/).
+2. Select the `Local` environment.
+3. Start with **Auth / Login Admin** to authenticate.
+
+### 🛣️ API Endpoints
+
+#### Authentication
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/register` | Register new user |
+| `POST` | `/api/v1/login` | Login and get token |
+| `POST` | `/api/v1/logout` | Revoke current token |
+| `GET` | `/api/v1/user` | Get authenticated user info |
+
+#### Documents
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/documents` | List docs (Search & Filter) |
+| `GET` | `/api/v1/documents/{id}` | Get document details |
+| `POST` | `/api/v1/documents` | Upload/Create document |
+| `PATCH` | `/api/v1/documents/{id}` | Update metadata |
+| `DELETE` | `/api/v1/documents/{id}` | Delete document |
+| `GET` | `/api/v1/documents/{id}/download` | Download file & inc counter |
+
+#### Master Data
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/departments` | List all departments |
+| `GET` | `/api/v1/categories` | List document categories |
+
+---
+
+# 💻 Frontend (React + Vite)
+
+A modern React application built with Vite and Tailwind CSS.
+
+### 🛠️ Tech Stack
+- **Framework:** ReactJS
+- **Build Tool:** Vite
+- **Styling:** Tailwind CSS
+- **API Client:** Axios
+
+### 📦 Setup & Installation
+1. `cd frontend`
+2. `npm install`
+3. `npm run dev`
+
+---
+
+# ✨ Core Features
+- **RBAC:** Secure access for Admin, Manager, and Employee.
+- **Search & Filter:** Combined AND logic for partial title/desc search and metadata filtering.
+- **Secure Downloads:** Incrementing counters and authorized file streaming.
+
