@@ -1,0 +1,22 @@
+meta {
+  name: Search Documents
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/v1/documents?search=mesyuarat&per_page=all
+  body: none
+  auth: bearer
+}
+
+params:query {
+  search: mesyuarat
+  per_page: all
+  ~category_id:  2
+  ~department_id: 1
+}
+
+auth:bearer {
+  token: {{token}}
+}
