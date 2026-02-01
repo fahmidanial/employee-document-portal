@@ -11,7 +11,7 @@ http:
       value: application/json
   body:
     type: json
-    data: '{ "name": "Test", "email": "test@test.com", "password": "password", "password_confirmation": "password" }'
+    data: '{ "name": "Test-1", "email": "test-1@test.com", "password": "password", "password_confirmation": "password" }'
   auth:
     type: bearer
     token: "{{token}}"
