@@ -123,13 +123,15 @@ class DocumentController extends Controller
         // Increment download count
         $document->increment('download_count');
 
-        // Check if file exists (in dummy environment it won't)
-        // In real app: return Storage::download($document->file_path, $document->file_name);
+        // Check if file exists to avoid crash
+        if (!\Illuminate\Support\Facades\Storage::exists($document->file_path)) {
+            // Universal Fallback for Dev: Always serve dummy.pdf if the real file is missing
+            if (\Illuminate\Support\Facades\Storage::exists('documents/dummy.pdf')) {
+                return \Illuminate\Support\Facades\Storage::download('documents/dummy.pdf', $document->file_name);
+            }
+            return response()->json(['message' => 'File not found on server'], 404);
+        }
 
-        return response()->json([
-            'message' => 'Download started',
-            'file_url' => url('storage/' . $document->file_path),
-            'download_count' => $document->download_count
-        ]);
+        return \Illuminate\Support\Facades\Storage::download($document->file_path, $document->file_name);
     }
 }
