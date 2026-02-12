@@ -76,7 +76,12 @@ A modern React application built with Vite and Tailwind CSS.
 ### 📦 Setup & Installation
 1. `cd frontend`
 2. `npm install`
-3. `npm run dev`
+3. Convert `.env.example` to `.env`:
+   ```bash
+   cp .env.example .env
+   ```
+4. Update `VITE_API_URL` in `.env` if your backend URL is different (e.g., `https://backend.test/api/v1`).
+5. `npm run dev`
 
 ---
 

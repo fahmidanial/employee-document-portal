@@ -1,0 +1,273 @@
+import { useState, useEffect } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import Layout from '../../components/Layout';
+import api from '../../services/api';
+
+const DocumentList = () => {
+    const { isAdmin, isManager } = useAuth();
+    const [searchParams, setSearchParams] = useSearchParams();
+
+    const [documents, setDocuments] = useState([]);
+    const [departments, setDepartments] = useState([]);
+    const [categories, setCategories] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [pagination, setPagination] = useState({ current_page: 1, last_page: 1, total: 0 });
+
+    // Filters
+    const [search, setSearch] = useState(searchParams.get('search') || '');
+    const [categoryId, setCategoryId] = useState(searchParams.get('category_id') || '');
+    const [departmentId, setDepartmentId] = useState(searchParams.get('department_id') || '');
+    const page = parseInt(searchParams.get('page') || '1');
+
+    useEffect(() => {
+        const fetchMasterData = async () => {
+            try {
+                const [deptsRes, catsRes] = await Promise.all([
+                    api.get('/departments'),
+                    api.get('/categories'),
+                ]);
+                setDepartments(deptsRes.data);
+                setCategories(catsRes.data);
+            } catch (error) {
+                console.error('Error fetching master data:', error);
+            }
+        };
+        fetchMasterData();
+    }, []);
+
+    useEffect(() => {
+        const fetchDocuments = async () => {
+            setLoading(true);
+            try {
+                const params = new URLSearchParams();
+                if (search) params.append('search', search);
+                if (categoryId) params.append('category_id', categoryId);
+                if (departmentId) params.append('department_id', departmentId);
+                params.append('page', page.toString());
+
+                const response = await api.get(`/documents?${params.toString()}`);
+                setDocuments(response.data.data || []);
+                setPagination({
+                    current_page: response.data.current_page,
+                    last_page: response.data.last_page,
+                    total: response.data.total,
+                });
+            } catch (error) {
+                console.error('Error fetching documents:', error);
+            } finally {
+                setLoading(false);
+            }
+        };
+        fetchDocuments();
+    }, [search, categoryId, departmentId, page]);
+
+    const handleSearch = (e) => {
+        e.preventDefault();
+        const params = new URLSearchParams();
+        if (search) params.set('search', search);
+        if (categoryId) params.set('category_id', categoryId);
+        if (departmentId) params.set('department_id', departmentId);
+        params.set('page', '1');
+        setSearchParams(params);
+    };
+
+    const clearFilters = () => {
+        setSearch('');
+        setCategoryId('');
+        setDepartmentId('');
+        setSearchParams({});
+    };
+
+    const formatFileSize = (bytes) => {
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    };
+
+    const formatDate = (dateString) => {
+        return new Date(dateString).toLocaleDateString('en-MY', {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric',
+        });
+    };
+
+    return (
+        <Layout>
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-6">
+                <div>
+                    <h1 className="text-2xl font-bold text-gray-900">Documents</h1>
+                    <p className="text-gray-500">
+                        {loading ? 'Loading...' : `Showing ${pagination.total} documents`}
+                    </p>
+                </div>
+                {(isAdmin || isManager) && (
+                    <Link
+                        to="/documents/upload"
+                        className="mt-4 sm:mt-0 inline-flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition"
+                    >
+                        <span className="mr-2">📤</span> Upload Document
+                    </Link>
+                )}
+            </div>
+
+            {/* Filters */}
+            <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-6">
+                <form onSubmit={handleSearch} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div>
+                        <input
+                            type="text"
+                            placeholder="Search title or description..."
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                        />
+                    </div>
+                    <div>
+                        <select
+                            value={categoryId}
+                            onChange={(e) => setCategoryId(e.target.value)}
+                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                        >
+                            <option value="">All Categories</option>
+                            {categories.map((cat) => (
+                                <option key={cat.id} value={cat.id}>{cat.title}</option>
+                            ))}
+                        </select>
+                    </div>
+                    <div>
+                        <select
+                            value={departmentId}
+                            onChange={(e) => setDepartmentId(e.target.value)}
+                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                        >
+                            <option value="">All Departments</option>
+                            {departments.map((dept) => (
+                                <option key={dept.id} value={dept.id}>{dept.name}</option>
+                            ))}
+                        </select>
+                    </div>
+                    <div className="flex space-x-2">
+                        <button
+                            type="submit"
+                            className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition"
+                        >
+                            Search
+                        </button>
+                        <button
+                            type="button"
+                            onClick={clearFilters}
+                            className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition"
+                        >
+                            Clear
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            {/* Document Table */}
+            <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                {loading ? (
+                    <div className="flex items-center justify-center py-12">
+                        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                    </div>
+                ) : documents.length === 0 ? (
+                    <div className="text-center py-12">
+                        <p className="text-4xl mb-4">📭</p>
+                        <p className="text-gray-500">No documents found</p>
+                        <p className="text-sm text-gray-400">Try adjusting your search or filters</p>
+                    </div>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="min-w-full divide-y divide-gray-200">
+                            <thead className="bg-gray-50">
+                                <tr>
+                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Title</th>
+                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden sm:table-cell">Category</th>
+                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden md:table-cell">Department</th>
+                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden lg:table-cell">Size</th>
+                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden lg:table-cell">Date</th>
+                                    <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody className="bg-white divide-y divide-gray-200">
+                                {documents.map((doc) => (
+                                    <tr key={doc.id} className="hover:bg-gray-50">
+                                        <td className="px-6 py-4">
+                                            <div className="flex items-center">
+                                                <span className="text-xl mr-3">📄</span>
+                                                <div>
+                                                    <p className="font-medium text-gray-900">{doc.title}</p>
+                                                    <p className="text-sm text-gray-500 hidden sm:block">{doc.uploader?.name}</p>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td className="px-6 py-4 hidden sm:table-cell">
+                                            <span className="inline-flex px-2 py-1 text-xs font-medium bg-blue-100 text-blue-800 rounded-full">
+                                                {doc.category?.title}
+                                            </span>
+                                        </td>
+                                        <td className="px-6 py-4 text-sm text-gray-500 hidden md:table-cell">
+                                            {doc.department?.name}
+                                        </td>
+                                        <td className="px-6 py-4 text-sm text-gray-500 hidden lg:table-cell">
+                                            {formatFileSize(doc.file_size)}
+                                        </td>
+                                        <td className="px-6 py-4 text-sm text-gray-500 hidden lg:table-cell">
+                                            {formatDate(doc.created_at)}
+                                        </td>
+                                        <td className="px-6 py-4 text-right">
+                                            <Link
+                                                to={`/documents/${doc.id}`}
+                                                className="text-blue-600 hover:text-blue-800 font-medium"
+                                            >
+                                                View
+                                            </Link>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+
+                {/* Pagination */}
+                {pagination.last_page > 1 && (
+                    <div className="px-6 py-4 border-t border-gray-200 flex items-center justify-between">
+                        <p className="text-sm text-gray-500">
+                            Page {pagination.current_page} of {pagination.last_page}
+                        </p>
+                        <div className="flex space-x-2">
+                            <button
+                                onClick={() => {
+                                    const params = new URLSearchParams(searchParams);
+                                    params.set('page', (page - 1).toString());
+                                    setSearchParams(params);
+                                }}
+                                disabled={page <= 1}
+                                className="px-3 py-1 text-sm border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                Previous
+                            </button>
+                            <button
+                                onClick={() => {
+                                    const params = new URLSearchParams(searchParams);
+                                    params.set('page', (page + 1).toString());
+                                    setSearchParams(params);
+                                }}
+                                disabled={page >= pagination.last_page}
+                                className="px-3 py-1 text-sm border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                Next
+                            </button>
+                        </div>
+                    </div>
+                )}
+            </div>
+        </Layout>
+    );
+};
+
+export default DocumentList;
