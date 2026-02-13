@@ -45,16 +45,24 @@ We use **Bruno** for API testing. The collection is located in `/bruno`.
 | `POST` | `/api/v1/login` | Login and get token |
 | `POST` | `/api/v1/logout` | Revoke current token |
 | `GET` | `/api/v1/user` | Get authenticated user info |
+| `PATCH` | `/api/v1/user/password` | Update authenticated user password |
 
 #### Documents
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/v1/documents` | List docs (Search & Filter) |
+| `GET` | `/api/v1/documents` | List docs (Search, Filter, Sort & Pagination) |
 | `GET` | `/api/v1/documents/{id}` | Get document details |
 | `POST` | `/api/v1/documents` | Upload/Create document |
 | `PATCH` | `/api/v1/documents/{id}` | Update metadata |
 | `DELETE` | `/api/v1/documents/{id}` | Delete document |
 | `GET` | `/api/v1/documents/{id}/download` | Download file & inc counter |
+| `GET` | `/api/v1/documents/{id}/preview` | Preview supported documents inline in browser |
+
+#### Dashboard
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/dashboard/stats` | Get document and download statistics |
+| `GET` | `/api/v1/dashboard/activities` | Get recent document activity feed |
 
 #### Master Data
 | Method | Endpoint | Description |
@@ -90,4 +98,16 @@ A modern React application built with Vite and Tailwind CSS.
 - **RBAC:** Secure access for Admin, Manager, and Employee.
 - **Search & Filter:** Combined AND logic for partial title/desc search and metadata filtering.
 - **Secure Downloads:** Incrementing counters and authorized file streaming.
+- **Enhanced UX:** Document preview, dashboard insights, profile/password management, sorting, and pagination.
+
+## 🏆 Bonus Features
+
+### Level 1 (+5 points each)
+1. Document preview in browser
+2. Download statistics dashboard with charts
+3. Recent activity feed on dashboard
+4. User profile page with password update
+5. Sort documents by name, date, downloads, size
+6. Pagination (20 documents per page)
+
 
