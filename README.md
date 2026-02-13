@@ -20,6 +20,7 @@ The backend provides a secure REST API with RBAC, document management, and advan
 - **Authentication:** Laravel Sanctum
 - **Database:** PostgreSQL
 - **Data Seeding:** Custom localized data using [Faker](https://fakerphp.org/).
+- **Dummy Files:** Dummy files are stored in the `storage/app/public` directory. You can use [File Examples](https://file-examples.com/) to generate dummy files.
 - **Server:** Recommended to use [Laravel Herd](https://herd.laravel.com/).
 
 ### 📦 Setup & Installation
