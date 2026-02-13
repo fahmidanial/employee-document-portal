@@ -3,6 +3,7 @@ import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
+import Profile from './pages/Profile';
 import DocumentList from './pages/documents/DocumentList';
 import DocumentUpload from './pages/documents/DocumentUpload';
 import DocumentDetails from './pages/documents/DocumentDetails';
@@ -19,6 +20,9 @@ function App() {
           {/* Protected Routes */}
           <Route path="/dashboard" element={
             <ProtectedRoute><Dashboard /></ProtectedRoute>
+          } />
+          <Route path="/profile" element={
+            <ProtectedRoute><Profile /></ProtectedRoute>
           } />
           <Route path="/documents" element={
             <ProtectedRoute><DocumentList /></ProtectedRoute>

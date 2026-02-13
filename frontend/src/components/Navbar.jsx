@@ -1,9 +1,9 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 
 const Navbar = () => {
-    const { user, logout, isAdmin, isManager } = useAuth();
+    const { user, logout } = useAuth();
     const [dropdownOpen, setDropdownOpen] = useState(false);
     const navigate = useNavigate();
 
@@ -41,6 +41,12 @@ const Navbar = () => {
                                 className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-blue-600 hover:bg-gray-50"
                             >
                                 Documents
+                            </Link>
+                            <Link
+                                to="/profile"
+                                className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-blue-600 hover:bg-gray-50"
+                            >
+                                Profile
                             </Link>
                         </div>
                     </div>
@@ -87,6 +93,13 @@ const Navbar = () => {
                                         onClick={() => setDropdownOpen(false)}
                                     >
                                         Documents
+                                    </Link>
+                                    <Link
+                                        to="/profile"
+                                        className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                                        onClick={() => setDropdownOpen(false)}
+                                    >
+                                        Profile
                                     </Link>
                                     <button
                                         onClick={handleLogout}

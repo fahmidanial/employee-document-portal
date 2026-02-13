@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/useAuth';
 import Layout from '../../components/Layout';
 import api from '../../services/api';
+
+const PREVIEWABLE_TYPES = ['pdf', 'jpg', 'jpeg', 'png'];
 
 const DocumentDetails = () => {
     const { id } = useParams();
@@ -15,13 +17,17 @@ const DocumentDetails = () => {
     const [downloading, setDownloading] = useState(false);
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [deleting, setDeleting] = useState(false);
+    const [previewLoading, setPreviewLoading] = useState(false);
+    const [previewError, setPreviewError] = useState('');
+    const [previewUrl, setPreviewUrl] = useState('');
+    const [previewMimeType, setPreviewMimeType] = useState('');
 
     useEffect(() => {
         const fetchDocument = async () => {
             try {
                 const response = await api.get(`/documents/${id}`);
                 setDocument(response.data);
-            } catch (err) {
+            } catch {
                 setError('Failed to load document');
             } finally {
                 setLoading(false);
@@ -29,6 +35,59 @@ const DocumentDetails = () => {
         };
         fetchDocument();
     }, [id]);
+
+    useEffect(() => {
+        if (!document) return;
+
+        if (!PREVIEWABLE_TYPES.includes((document.file_type || '').toLowerCase())) {
+            setPreviewUrl('');
+            setPreviewMimeType('');
+            setPreviewError('Preview is not available for this file type. Please download to view the file.');
+            return;
+        }
+
+        let currentPreviewUrl;
+        let isCancelled = false;
+
+        const fetchPreview = async () => {
+            setPreviewLoading(true);
+            setPreviewError('');
+
+            try {
+                const response = await api.get(`/documents/${id}/preview`, {
+                    responseType: 'blob',
+                });
+
+                const mimeType = response.data?.type || response.headers?.['content-type'] || 'application/octet-stream';
+                currentPreviewUrl = window.URL.createObjectURL(response.data);
+
+                if (!isCancelled) {
+                    setPreviewMimeType(mimeType);
+                    setPreviewUrl(currentPreviewUrl);
+                }
+            } catch {
+                if (!isCancelled) {
+                    setPreviewError('Failed to load document preview. You can still download the file.');
+                    setPreviewUrl('');
+                    setPreviewMimeType('');
+                }
+            } finally {
+                if (!isCancelled) {
+                    setPreviewLoading(false);
+                }
+            }
+        };
+
+        fetchPreview();
+
+        return () => {
+            isCancelled = true;
+
+            if (currentPreviewUrl) {
+                window.URL.revokeObjectURL(currentPreviewUrl);
+            }
+        };
+    }, [document, id]);
 
     const canEdit = isAdmin || document?.uploaded_by === user?.id;
     const canDelete = isAdmin || document?.uploaded_by === user?.id;
@@ -51,7 +110,7 @@ const DocumentDetails = () => {
 
             // Update download count locally
             setDocument((prev) => ({ ...prev, download_count: prev.download_count + 1 }));
-        } catch (err) {
+        } catch {
             alert('Download failed');
         } finally {
             setDownloading(false);
@@ -63,7 +122,7 @@ const DocumentDetails = () => {
         try {
             await api.delete(`/documents/${id}`);
             navigate('/documents');
-        } catch (err) {
+        } catch {
             alert('Delete failed');
             setDeleting(false);
         }
@@ -83,6 +142,48 @@ const DocumentDetails = () => {
             hour: '2-digit',
             minute: '2-digit',
         });
+    };
+
+    const renderPreview = () => {
+        if (previewLoading) {
+            return (
+                <div className="flex items-center justify-center py-16">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                </div>
+            );
+        }
+
+        if (previewError) {
+            return <p className="text-sm text-gray-500">{previewError}</p>;
+        }
+
+        if (!previewUrl) {
+            return <p className="text-sm text-gray-500">No preview available.</p>;
+        }
+
+        if (previewMimeType.includes('pdf')) {
+            return (
+                <iframe
+                    src={previewUrl}
+                    title="Document Preview"
+                    className="w-full h-[560px] rounded-lg border border-gray-200"
+                />
+            );
+        }
+
+        if (previewMimeType.startsWith('image/')) {
+            return (
+                <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 flex justify-center">
+                    <img
+                        src={previewUrl}
+                        alt={document?.title || 'Document preview'}
+                        className="max-h-[560px] w-auto rounded"
+                    />
+                </div>
+            );
+        }
+
+        return <p className="text-sm text-gray-500">Preview format is not supported in browser.</p>;
     };
 
     if (loading) {
@@ -187,6 +288,11 @@ const DocumentDetails = () => {
                         <p className="font-medium text-gray-900">{formatDate(document.created_at)}</p>
                     </div>
                 </div>
+            </div>
+
+            <div className="mt-6 bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+                <h2 className="text-lg font-semibold text-gray-900 mb-4">Document Preview</h2>
+                {renderPreview()}
             </div>
 
             {/* Delete Confirmation Modal */}

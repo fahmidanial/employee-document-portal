@@ -1,19 +1,15 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import api from '../services/api';
-
-const AuthContext = createContext(null);
-
-export const useAuth = () => {
-    const context = useContext(AuthContext);
-    if (!context) {
-        throw new Error('useAuth must be used within an AuthProvider');
-    }
-    return context;
-};
+import { AuthContext } from './AuthContextValue';
 
 export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
+
+    const persistUser = (userData) => {
+        localStorage.setItem('user', JSON.stringify(userData));
+        setUser(userData);
+    };
 
     useEffect(() => {
         const token = localStorage.getItem('token');
@@ -30,8 +26,29 @@ export const AuthProvider = ({ children }) => {
         const { token, user: userData } = response.data;
 
         localStorage.setItem('token', token);
-        localStorage.setItem('user', JSON.stringify(userData));
-        setUser(userData);
+        try {
+            const profileResponse = await api.get('/user');
+            const enrichedUser = profileResponse.data?.user;
+
+            if (enrichedUser) {
+                persistUser(enrichedUser);
+            } else {
+                persistUser(userData);
+            }
+        } catch {
+            persistUser(userData);
+        }
+
+        return userData;
+    };
+
+    const refreshUser = async () => {
+        const response = await api.get('/user');
+        const userData = response.data?.user;
+
+        if (userData) {
+            persistUser(userData);
+        }
 
         return userData;
     };
@@ -53,6 +70,7 @@ export const AuthProvider = ({ children }) => {
         loading,
         login,
         logout,
+        refreshUser,
         isAuthenticated: !!user,
         isAdmin: user?.role === 'admin',
         isManager: user?.role === 'manager',
