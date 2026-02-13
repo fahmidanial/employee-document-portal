@@ -39,10 +39,10 @@ class DocumentController extends Controller
         }
 
         if (array_key_exists('search', $validated)) {
-            $search = $validated['search'];
+            $search = mb_strtolower($validated['search']);
             $query->where(function ($q) use ($search) {
-                $q->where('title', 'ilike', "%{$search}%")
-                    ->orWhere('description', 'ilike', "%{$search}%");
+                $q->whereRaw('LOWER(title) LIKE ?', ["%{$search}%"])
+                    ->orWhereRaw('LOWER(description) LIKE ?', ["%{$search}%"]);
             });
         }
 
