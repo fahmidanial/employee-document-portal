@@ -1,8 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/useAuth';
 import Layout from '../../components/Layout';
 import api from '../../services/api';
+
+const DEFAULT_SORT_BY = 'date';
+const DEFAULT_SORT_DIR = 'desc';
+const PAGE_SIZE = 20;
 
 const DocumentList = () => {
     const { isAdmin, isManager } = useAuth();
@@ -18,7 +22,21 @@ const DocumentList = () => {
     const [search, setSearch] = useState(searchParams.get('search') || '');
     const [categoryId, setCategoryId] = useState(searchParams.get('category_id') || '');
     const [departmentId, setDepartmentId] = useState(searchParams.get('department_id') || '');
+    const [sortBy, setSortBy] = useState(searchParams.get('sort_by') || DEFAULT_SORT_BY);
+    const [sortDir, setSortDir] = useState(searchParams.get('sort_dir') || DEFAULT_SORT_DIR);
     const page = parseInt(searchParams.get('page') || '1');
+
+    const queryString = useMemo(() => {
+        const params = new URLSearchParams();
+        if (search) params.append('search', search);
+        if (categoryId) params.append('category_id', categoryId);
+        if (departmentId) params.append('department_id', departmentId);
+        params.append('sort_by', sortBy);
+        params.append('sort_dir', sortDir);
+        params.append('page', page.toString());
+        params.append('per_page', PAGE_SIZE.toString());
+        return params.toString();
+    }, [search, categoryId, departmentId, sortBy, sortDir, page]);
 
     useEffect(() => {
         const fetchMasterData = async () => {
@@ -40,13 +58,7 @@ const DocumentList = () => {
         const fetchDocuments = async () => {
             setLoading(true);
             try {
-                const params = new URLSearchParams();
-                if (search) params.append('search', search);
-                if (categoryId) params.append('category_id', categoryId);
-                if (departmentId) params.append('department_id', departmentId);
-                params.append('page', page.toString());
-
-                const response = await api.get(`/documents?${params.toString()}`);
+                const response = await api.get(`/documents?${queryString}`);
                 setDocuments(response.data.data || []);
                 setPagination({
                     current_page: response.data.current_page,
@@ -60,7 +72,7 @@ const DocumentList = () => {
             }
         };
         fetchDocuments();
-    }, [search, categoryId, departmentId, page]);
+    }, [queryString]);
 
     const handleSearch = (e) => {
         e.preventDefault();
@@ -68,6 +80,19 @@ const DocumentList = () => {
         if (search) params.set('search', search);
         if (categoryId) params.set('category_id', categoryId);
         if (departmentId) params.set('department_id', departmentId);
+        params.set('sort_by', sortBy);
+        params.set('sort_dir', sortDir);
+        params.set('page', '1');
+        setSearchParams(params);
+    };
+
+    const handleSortChange = (nextSortBy, nextSortDir) => {
+        setSortBy(nextSortBy);
+        setSortDir(nextSortDir);
+
+        const params = new URLSearchParams(searchParams);
+        params.set('sort_by', nextSortBy);
+        params.set('sort_dir', nextSortDir);
         params.set('page', '1');
         setSearchParams(params);
     };
@@ -76,7 +101,13 @@ const DocumentList = () => {
         setSearch('');
         setCategoryId('');
         setDepartmentId('');
-        setSearchParams({});
+        setSortBy(DEFAULT_SORT_BY);
+        setSortDir(DEFAULT_SORT_DIR);
+        setSearchParams({
+            sort_by: DEFAULT_SORT_BY,
+            sort_dir: DEFAULT_SORT_DIR,
+            page: '1',
+        });
     };
 
     const formatFileSize = (bytes) => {
@@ -100,7 +131,9 @@ const DocumentList = () => {
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900">Documents</h1>
                     <p className="text-gray-500">
-                        {loading ? 'Loading...' : `Showing ${pagination.total} documents`}
+                        {loading
+                            ? 'Loading...'
+                            : `Showing ${documents.length} of ${pagination.total} documents (Page ${pagination.current_page}/${pagination.last_page})`}
                     </p>
                 </div>
                 {(isAdmin || isManager) && (
@@ -111,6 +144,41 @@ const DocumentList = () => {
                         <span className="mr-2">📤</span> Upload Document
                     </Link>
                 )}
+            </div>
+
+            {/* Sort Controls */}
+            <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+                    <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Sort By</label>
+                        <select
+                            value={sortBy}
+                            onChange={(e) => handleSortChange(e.target.value, sortDir)}
+                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                        >
+                            <option value="name">Name</option>
+                            <option value="date">Date</option>
+                            <option value="downloads">Downloads</option>
+                            <option value="size">Size</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Direction</label>
+                        <select
+                            value={sortDir}
+                            onChange={(e) => handleSortChange(sortBy, e.target.value)}
+                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                        >
+                            <option value="asc">Ascending</option>
+                            <option value="desc">Descending</option>
+                        </select>
+                    </div>
+                    <div className="text-sm text-gray-500 lg:col-span-2">
+                        <span className="inline-flex items-center px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg">
+                            Page size: {PAGE_SIZE} documents
+                        </span>
+                    </div>
+                </div>
             </div>
 
             {/* Filters */}
@@ -189,6 +257,7 @@ const DocumentList = () => {
                                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden md:table-cell">Department</th>
                                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden lg:table-cell">Size</th>
                                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden lg:table-cell">Date</th>
+                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden lg:table-cell">Downloads</th>
                                     <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                                 </tr>
                             </thead>
@@ -217,6 +286,9 @@ const DocumentList = () => {
                                         </td>
                                         <td className="px-6 py-4 text-sm text-gray-500 hidden lg:table-cell">
                                             {formatDate(doc.created_at)}
+                                        </td>
+                                        <td className="px-6 py-4 text-sm text-gray-500 hidden lg:table-cell">
+                                            {doc.download_count}
                                         </td>
                                         <td className="px-6 py-4 text-right">
                                             <Link

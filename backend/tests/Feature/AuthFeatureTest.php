@@ -6,6 +6,7 @@ use App\Models\Department;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class AuthFeatureTest extends TestCase
@@ -96,5 +97,52 @@ class AuthFeatureTest extends TestCase
             ->assertJsonPath('message', 'Logged out successfully');
 
         $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    public function test_user_can_update_password_with_correct_current_password(): void
+    {
+        $user = User::factory()->create([
+            'password' => Hash::make('currentPass123'),
+        ]);
+
+        Sanctum::actingAs($user);
+
+        $response = $this->patchJson('/api/v1/user/password', [
+            'current_password' => 'currentPass123',
+            'password' => 'newPass456',
+            'password_confirmation' => 'newPass456',
+        ]);
+
+        $response
+            ->assertOk()
+            ->assertJsonPath('message', 'Password updated successfully.');
+
+        $user->refresh();
+
+        $this->assertTrue(Hash::check('newPass456', $user->password));
+    }
+
+    public function test_user_cannot_update_password_with_invalid_current_password(): void
+    {
+        $user = User::factory()->create([
+            'password' => Hash::make('currentPass123'),
+        ]);
+
+        Sanctum::actingAs($user);
+
+        $response = $this->patchJson('/api/v1/user/password', [
+            'current_password' => 'wrongCurrentPass',
+            'password' => 'newPass456',
+            'password_confirmation' => 'newPass456',
+        ]);
+
+        $response
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Validation failed. Please review the input fields and try again.')
+            ->assertJsonPath('errors.current_password.0', 'Current password is incorrect.');
+
+        $user->refresh();
+
+        $this->assertTrue(Hash::check('currentPass123', $user->password));
     }
 }

@@ -72,7 +72,13 @@ class DocumentFeatureTest extends TestCase
             'access_level' => 'public',
         ]);
 
-        Storage::disk('local')->assertExists($document->file_path);
+        $this->assertDatabaseHas('document_activities', [
+            'document_id' => $document->id,
+            'user_id' => $manager->id,
+            'action' => 'uploaded',
+        ]);
+
+        $this->assertTrue(Storage::disk('local')->exists($document->file_path));
     }
 
     public function test_employee_cannot_upload_document(): void
@@ -170,7 +176,7 @@ class DocumentFeatureTest extends TestCase
             ->assertJsonPath('message', 'Document deleted successfully');
 
         $this->assertDatabaseMissing('documents', ['id' => $document->id]);
-        Storage::disk('local')->assertMissing($document->file_path);
+        $this->assertFalse(Storage::disk('local')->exists($document->file_path));
     }
 
     public function test_manager_cannot_delete_another_managers_document(): void
@@ -197,7 +203,7 @@ class DocumentFeatureTest extends TestCase
             ->assertJsonPath('message', 'You do not have permission to perform this action.');
 
         $this->assertDatabaseHas('documents', ['id' => $document->id]);
-        Storage::disk('local')->assertExists($document->file_path);
+        $this->assertTrue(Storage::disk('local')->exists($document->file_path));
     }
 
     public function test_manager_can_delete_own_document(): void
@@ -223,7 +229,7 @@ class DocumentFeatureTest extends TestCase
             ->assertJsonPath('message', 'Document deleted successfully');
 
         $this->assertDatabaseMissing('documents', ['id' => $document->id]);
-        Storage::disk('local')->assertMissing($document->file_path);
+        $this->assertFalse(Storage::disk('local')->exists($document->file_path));
     }
 
     public function test_employee_can_only_see_public_documents_in_document_index(): void
@@ -257,6 +263,44 @@ class DocumentFeatureTest extends TestCase
         $this->assertSame([$publicDocument->id], collect($response->json())->pluck('id')->all());
     }
 
+    public function test_user_can_sort_documents_by_name_ascending(): void
+    {
+        $admin = $this->createUser('admin');
+
+        $docA = $this->createDocument(['title' => 'Alpha Document']);
+        $docB = $this->createDocument(['title' => 'Beta Document']);
+        $docC = $this->createDocument(['title' => 'Gamma Document']);
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/v1/documents?per_page=all&sort_by=name&sort_dir=asc');
+
+        $response->assertOk()->assertJsonCount(3);
+
+        $sortedIds = collect($response->json())->pluck('id')->all();
+
+        $this->assertSame([$docA->id, $docB->id, $docC->id], $sortedIds);
+    }
+
+    public function test_document_index_defaults_to_20_items_per_page(): void
+    {
+        $admin = $this->createUser('admin');
+
+        foreach (range(1, 25) as $number) {
+            $this->createDocument(['title' => 'Document #' . $number]);
+        }
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/v1/documents');
+
+        $response
+            ->assertOk()
+            ->assertJsonPath('per_page', 20)
+            ->assertJsonPath('total', 25)
+            ->assertJsonCount(20, 'data');
+    }
+
     public function test_user_can_download_accessible_document_and_download_count_is_incremented(): void
     {
         Storage::fake('local');
@@ -287,6 +331,12 @@ class DocumentFeatureTest extends TestCase
             'id' => $document->id,
             'download_count' => 1,
         ]);
+
+        $this->assertDatabaseHas('document_activities', [
+            'document_id' => $document->id,
+            'user_id' => $employee->id,
+            'action' => 'downloaded',
+        ]);
     }
 
     public function test_employee_cannot_download_private_document(): void
@@ -315,6 +365,70 @@ class DocumentFeatureTest extends TestCase
             'id' => $document->id,
             'download_count' => 0,
         ]);
+    }
+
+    public function test_user_can_preview_accessible_document_inline(): void
+    {
+        Storage::fake('local');
+
+        $employee = $this->createUser('employee', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'title' => 'Previewable Policy',
+            'access_level' => 'public',
+            'file_name' => 'previewable-policy.pdf',
+            'file_path' => 'documents/previewable-policy.pdf',
+            'file_type' => 'pdf',
+            'download_count' => 0,
+        ]);
+
+        Storage::disk('local')->put($document->file_path, 'preview-content');
+        Sanctum::actingAs($employee);
+
+        $response = $this->get('/api/v1/documents/' . $document->id . '/preview');
+
+        $response->assertOk();
+
+        $contentDisposition = (string) $response->headers->get('content-disposition');
+        $contentType = (string) $response->headers->get('content-type');
+
+        $this->assertStringContainsString('inline;', $contentDisposition);
+        $this->assertStringContainsString($document->file_name, $contentDisposition);
+        $this->assertStringContainsString('application/pdf', $contentType);
+
+        $this->assertDatabaseHas('documents', [
+            'id' => $document->id,
+            'download_count' => 0,
+        ]);
+
+        $this->assertDatabaseMissing('document_activities', [
+            'document_id' => $document->id,
+            'action' => 'previewed',
+        ]);
+    }
+
+    public function test_employee_cannot_preview_private_document(): void
+    {
+        Storage::fake('local');
+
+        $employee = $this->createUser('employee', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'title' => 'Private Preview',
+            'access_level' => 'private',
+            'file_name' => 'private-preview.pdf',
+            'file_path' => 'documents/private-preview.pdf',
+            'file_type' => 'pdf',
+        ]);
+
+        Storage::disk('local')->put($document->file_path, 'private-preview-content');
+        Sanctum::actingAs($employee);
+
+        $response = $this->getJson('/api/v1/documents/' . $document->id . '/preview');
+
+        $response
+            ->assertForbidden()
+            ->assertJsonPath('message', 'You do not have permission to perform this action.');
     }
 
     private function createUser(string $role, ?int $departmentId = null): User

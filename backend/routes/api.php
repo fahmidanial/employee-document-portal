@@ -1,6 +1,10 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\DashboardController;
+use App\Http\Controllers\Api\V1\DocumentCategoryController;
+use App\Http\Controllers\Api\V1\DocumentController;
+use App\Http\Controllers\Api\V1\DepartmentController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -18,12 +22,17 @@ Route::prefix('v1')->group(function () {
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::get('/user', [AuthController::class, 'user']);
+        Route::patch('/user/password', [AuthController::class, 'updatePassword']);
 
-        Route::get('documents/{document}/download', [\App\Http\Controllers\Api\V1\DocumentController::class, 'download']);
-        Route::apiResource('documents', \App\Http\Controllers\Api\V1\DocumentController::class);
+        Route::get('/dashboard/stats', [DashboardController::class, 'stats']);
+        Route::get('/dashboard/activities', [DashboardController::class, 'activities']);
+
+        Route::get('documents/{document}/download', [DocumentController::class, 'download']);
+        Route::get('documents/{document}/preview', [DocumentController::class, 'preview']);
+        Route::apiResource('documents', DocumentController::class);
 
         // Master Data
-        Route::get('departments', [\App\Http\Controllers\Api\V1\DepartmentController::class, 'index']);
-        Route::get('categories', [\App\Http\Controllers\Api\V1\DocumentCategoryController::class, 'index']);
+        Route::get('departments', [DepartmentController::class, 'index']);
+        Route::get('categories', [DocumentCategoryController::class, 'index']);
     });
 });

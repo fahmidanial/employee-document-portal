@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\Department;
 use App\Models\Document;
+use App\Models\DocumentActivity;
 use App\Models\DocumentCategory;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -56,5 +57,21 @@ class DatabaseSeeder extends Seeder
         Document::factory()->count(15)->create(['access_level' => 'public']);     // 50%
         Document::factory()->count(9)->create(['access_level' => 'department']);  // 30%
         Document::factory()->count(6)->create(['access_level' => 'private']);     // 20%
+
+        $documents = Document::query()->with('uploader')->get();
+
+        if ($documents->isNotEmpty()) {
+            $documents->take(20)->each(function (Document $document): void {
+                DocumentActivity::create([
+                    'user_id' => $document->uploaded_by,
+                    'document_id' => $document->id,
+                    'action' => fake()->randomElement(['uploaded', 'updated', 'downloaded']),
+                    'metadata' => [
+                        'title' => $document->title,
+                        'file_name' => $document->file_name,
+                    ],
+                ]);
+            });
+        }
     }
 }
