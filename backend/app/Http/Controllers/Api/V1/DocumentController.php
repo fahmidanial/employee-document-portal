@@ -61,6 +61,7 @@ class DocumentController extends Controller
             'category_id' => 'required|exists:document_categories,id',
             'access_level' => 'required|in:public,department,private',
             'department_id' => $request->user()->department_id ? 'nullable' : 'required|exists:departments,id',
+            'file' => 'required|file|max:10240|mimes:pdf,docx,xlsx,jpg,jpeg,png',
         ]);
 
         $deptId = $request->user()->department_id;
@@ -71,6 +72,9 @@ class DocumentController extends Controller
             $deptId = $validated['department_id'];
         }
 
+        $file = $request->file('file');
+        $filePath = $file->store('documents', 'local');
+
         $document = Document::create([
             'title' => $validated['title'],
             'description' => $validated['description'] ?? '',
@@ -78,13 +82,13 @@ class DocumentController extends Controller
             'department_id' => $deptId,
             'uploaded_by' => $request->user()->id,
             'access_level' => $validated['access_level'],
-            'file_name' => 'dummy.pdf',//dummy detail for test
-            'file_path' => 'documents/dummy.pdf',
-            'file_type' => 'pdf',
-            'file_size' => 1024,
+            'file_name' => $file->getClientOriginalName(),
+            'file_path' => $filePath,
+            'file_type' => $file->getClientOriginalExtension(),
+            'file_size' => $file->getSize(),
         ]);
 
-        return response()->json($document, 201);
+        return response()->json($document->load(['category', 'department', 'uploader']), 201);
     }
 
     public function show(Document $document)
@@ -112,6 +116,11 @@ class DocumentController extends Controller
     public function destroy(Document $document)
     {
         Gate::authorize('delete', $document);
+
+        if (\Illuminate\Support\Facades\Storage::disk('local')->exists($document->file_path)) {
+            \Illuminate\Support\Facades\Storage::disk('local')->delete($document->file_path);
+        }
+
         $document->delete();
         return response()->json(['message' => 'Document deleted successfully']);
     }
@@ -120,18 +129,12 @@ class DocumentController extends Controller
     {
         Gate::authorize('view', $document);
 
-        // Increment download count
         $document->increment('download_count');
 
-        // Check if file exists to avoid crash
-        if (!\Illuminate\Support\Facades\Storage::exists($document->file_path)) {
-            // Universal Fallback for Dev: Always serve dummy.pdf if the real file is missing
-            if (\Illuminate\Support\Facades\Storage::exists('documents/dummy.pdf')) {
-                return \Illuminate\Support\Facades\Storage::download('documents/dummy.pdf', $document->file_name);
-            }
+        if (!\Illuminate\Support\Facades\Storage::disk('local')->exists($document->file_path)) {
             return response()->json(['message' => 'File not found on server'], 404);
         }
 
-        return \Illuminate\Support\Facades\Storage::download($document->file_path, $document->file_name);
+        return \Illuminate\Support\Facades\Storage::disk('local')->download($document->file_path, $document->file_name);
     }
 }
