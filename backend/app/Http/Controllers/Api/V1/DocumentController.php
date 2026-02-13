@@ -7,6 +7,8 @@ use App\Http\Requests\Api\V1\DocumentIndexRequest;
 use App\Http\Requests\Api\V1\StoreDocumentRequest;
 use App\Http\Requests\Api\V1\UpdateDocumentRequest;
 use App\Models\Document;
+use App\Models\DocumentActivity;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 
@@ -16,19 +18,8 @@ class DocumentController extends Controller
     {
         $validated = $request->validated();
 
-        $query = Document::query();
-
         $user = $request->user();
-
-        if ($user->isAdmin()) {
-        } elseif ($user->isManager()) {
-            $query->where(function ($q) use ($user) {
-                $q->where('access_level', 'public')
-                    ->orWhere('department_id', $user->department_id);
-            });
-        } else {
-            $query->where('access_level', 'public');
-        }
+        $query = Document::query()->visibleTo($user);
 
         if (array_key_exists('category_id', $validated)) {
             $query->where('category_id', $validated['category_id']);
@@ -46,14 +37,29 @@ class DocumentController extends Controller
             });
         }
 
+        $sortableColumns = [
+            'name' => 'title',
+            'date' => 'created_at',
+            'downloads' => 'download_count',
+            'size' => 'file_size',
+        ];
+
+        $sortBy = $validated['sort_by'] ?? 'date';
+        $sortDir = $validated['sort_dir'] ?? 'desc';
+        $sortColumn = $sortableColumns[$sortBy] ?? 'created_at';
+
+        $query->orderBy($sortColumn, $sortDir)->orderBy('id', 'desc');
+
         // Return Result (Paginated or All)
-        $perPage = $validated['per_page'] ?? 10;
+        $perPage = $validated['per_page'] ?? 20;
 
         if ($perPage === 'all') {
             return response()->json($query->with(['category', 'department', 'uploader'])->get(), 200);
         }
 
-        return response()->json($query->with(['category', 'department', 'uploader'])->paginate((int) $perPage), 200);
+        $perPageValue = min(max((int) $perPage, 1), 100);
+
+        return response()->json($query->with(['category', 'department', 'uploader'])->paginate($perPageValue), 200);
     }
 
     public function store(StoreDocumentRequest $request)
@@ -86,6 +92,11 @@ class DocumentController extends Controller
             'file_size' => $file->getSize(),
         ]);
 
+        $this->logActivity($request, $document, 'uploaded', [
+            'title' => $document->title,
+            'file_name' => $document->file_name,
+        ]);
+
         return response()->json($document->load(['category', 'department', 'uploader']), 201);
     }
 
@@ -100,15 +111,27 @@ class DocumentController extends Controller
         Gate::authorize('update', $document);
 
         $validated = $request->validated();
+        $changedFields = array_keys($validated);
 
         $document->update($validated);
+
+        $this->logActivity($request, $document, 'updated', [
+            'title' => $document->title,
+            'changed_fields' => $changedFields,
+        ]);
 
         return response()->json($document->fresh(['category', 'department', 'uploader']), 200);
     }
 
-    public function destroy(Document $document)
+    public function destroy(Request $request, Document $document)
     {
         Gate::authorize('delete', $document);
+
+        $this->logActivity($request, $document, 'deleted', [
+            'document_id' => $document->id,
+            'title' => $document->title,
+            'file_name' => $document->file_name,
+        ]);
 
         if (Storage::disk('local')->exists($document->file_path)) {
             Storage::disk('local')->delete($document->file_path);
@@ -118,19 +141,68 @@ class DocumentController extends Controller
         return response()->json(['message' => 'Document deleted successfully'], 200);
     }
 
-    public function download(Document $document)
+    public function download(Request $request, Document $document)
     {
         Gate::authorize('view', $document);
-
-        $document->increment('download_count');
 
         if (!Storage::disk('local')->exists($document->file_path)) {
             return response()->json(['message' => 'File not found on server'], 404);
         }
 
+        $document->increment('download_count');
+
+        $this->logActivity($request, $document, 'downloaded', [
+            'title' => $document->title,
+            'file_name' => $document->file_name,
+        ]);
+
         return response()->download(
             Storage::disk('local')->path($document->file_path),
             $document->file_name
         );
+    }
+
+    public function preview(Document $document)
+    {
+        Gate::authorize('view', $document);
+
+        if (!Storage::disk('local')->exists($document->file_path)) {
+            return response()->json(['message' => 'File not found on server'], 404);
+        }
+
+        $mimeType = $this->resolveMimeType($document->file_type);
+        $safeFileName = str_replace('"', '', $document->file_name);
+
+        return response()->file(
+            Storage::disk('local')->path($document->file_path),
+            [
+                'Content-Type' => $mimeType,
+                'Content-Disposition' => 'inline; filename="' . $safeFileName . '"',
+                'X-Content-Type-Options' => 'nosniff',
+            ]
+        );
+    }
+
+    private function logActivity(Request $request, Document $document, string $action, array $metadata = []): void
+    {
+        DocumentActivity::create([
+            'user_id' => $request->user()?->id,
+            'document_id' => $document->id,
+            'action' => $action,
+            'metadata' => $metadata,
+        ]);
+    }
+
+    private function resolveMimeType(string $fileType): string
+    {
+        return match (mb_strtolower($fileType)) {
+            'pdf' => 'application/pdf',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'ppt', 'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            default => 'application/octet-stream',
+        };
     }
 }

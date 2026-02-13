@@ -18,6 +18,8 @@ class DocumentIndexRequest extends FormRequest
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
             'search' => ['nullable', 'string', 'max:255'],
             'per_page' => ['nullable', 'regex:/^(all|[1-9][0-9]*)$/'],
+            'sort_by' => ['nullable', 'string', 'in:name,date,downloads,size'],
+            'sort_dir' => ['nullable', 'string', 'in:asc,desc'],
         ];
     }
 
@@ -34,6 +36,12 @@ class DocumentIndexRequest extends FormRequest
             'search.max' => 'Search keyword must not be longer than 255 characters.',
 
             'per_page.regex' => 'per_page must be a positive number (for example: 10) or the word "all".',
+
+            'sort_by.string' => 'Sort field must be a valid text value.',
+            'sort_by.in' => 'Sort field must be one of: name, date, downloads, or size.',
+
+            'sort_dir.string' => 'Sort direction must be a valid text value.',
+            'sort_dir.in' => 'Sort direction must be either asc or desc.',
         ];
     }
 
@@ -48,6 +56,18 @@ class DocumentIndexRequest extends FormRequest
         if ($this->has('per_page') && is_string($this->input('per_page'))) {
             $this->merge([
                 'per_page' => strtolower(trim($this->input('per_page'))),
+            ]);
+        }
+
+        if ($this->has('sort_by') && is_string($this->input('sort_by'))) {
+            $this->merge([
+                'sort_by' => strtolower(trim($this->input('sort_by'))),
+            ]);
+        }
+
+        if ($this->has('sort_dir') && is_string($this->input('sort_dir'))) {
+            $this->merge([
+                'sort_dir' => strtolower(trim($this->input('sort_dir'))),
             ]);
         }
     }

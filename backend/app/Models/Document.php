@@ -3,8 +3,10 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Document extends Model
 {
@@ -24,6 +26,27 @@ class Document extends Model
         'download_count',
     ];
 
+    public function scopeVisibleTo(Builder $query, User $user): Builder
+    {
+        if ($user->isAdmin()) {
+            return $query;
+        }
+
+        if ($user->isManager()) {
+            return $query->where(function (Builder $documentQuery) use ($user): void {
+                $documentQuery
+                    ->where('access_level', 'public')
+                    ->orWhere('department_id', $user->department_id);
+            });
+        }
+
+        if ($user->isEmployee()) {
+            return $query->where('access_level', 'public');
+        }
+
+        return $query->whereRaw('1 = 0');
+    }
+
     public function category(): BelongsTo
     {
         return $this->belongsTo(DocumentCategory::class, 'category_id');
@@ -37,5 +60,10 @@ class Document extends Model
     public function uploader(): BelongsTo
     {
         return $this->belongsTo(User::class, 'uploaded_by');
+    }
+
+    public function activities(): HasMany
+    {
+        return $this->hasMany(DocumentActivity::class);
     }
 }
