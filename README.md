@@ -28,6 +28,7 @@ The backend provides a secure REST API with RBAC, document management, and advan
 2. `composer install`
 3. `cp .env.example .env` (Configure your database)
 4. `php artisan migrate --seed`
+5. `php artisan key:generate`
 5. Serve using Laravel Herd or `php artisan serve`.
 
 ### 🔍 Testing with Bruno
