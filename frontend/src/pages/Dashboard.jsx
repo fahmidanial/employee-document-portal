@@ -49,6 +49,8 @@ const Dashboard = () => {
 
     const actionLabel = (action) => {
         switch (action) {
+            case 'viewed':
+                return 'viewed';
             case 'uploaded':
                 return 'uploaded';
             case 'updated':
@@ -64,6 +66,8 @@ const Dashboard = () => {
 
     const actionEmoji = (action) => {
         switch (action) {
+            case 'viewed':
+                return '👁️';
             case 'uploaded':
                 return '📤';
             case 'updated':
