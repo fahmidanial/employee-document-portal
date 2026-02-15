@@ -43,12 +43,20 @@ const Navbar = () => {
                                 Documents
                             </Link>
                             {user?.role === 'admin' && (
-                                <Link
-                                    to="/admin/categories"
-                                    className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-blue-600 hover:bg-gray-50"
-                                >
-                                    Categories
-                                </Link>
+                                <>
+                                    <Link
+                                        to="/admin/categories"
+                                        className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-blue-600 hover:bg-gray-50"
+                                    >
+                                        Categories
+                                    </Link>
+                                    <Link
+                                        to="/admin/users"
+                                        className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-blue-600 hover:bg-gray-50"
+                                    >
+                                        Users
+                                    </Link>
+                                </>
                             )}
                             <Link
                                 to="/profile"
@@ -103,13 +111,22 @@ const Navbar = () => {
                                         Documents
                                     </Link>
                                     {user?.role === 'admin' && (
-                                        <Link
-                                            to="/admin/categories"
-                                            className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-                                            onClick={() => setDropdownOpen(false)}
-                                        >
-                                            Categories
-                                        </Link>
+                                        <>
+                                            <Link
+                                                to="/admin/categories"
+                                                className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                                                onClick={() => setDropdownOpen(false)}
+                                            >
+                                                Categories
+                                            </Link>
+                                            <Link
+                                                to="/admin/users"
+                                                className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                                                onClick={() => setDropdownOpen(false)}
+                                            >
+                                                Users
+                                            </Link>
+                                        </>
                                     )}
                                     <Link
                                         to="/profile"

@@ -36,9 +36,7 @@ class DocumentCategoryController extends Controller
             throw new AuthorizationException();
         }
 
-        $documentCount = $category->documents()->count();
-
-        if ($documentCount > 0) {
+        if ($category->documents()->exists()) {
             return response()->json([
                 'message' => 'Category cannot be deleted because it is assigned to existing documents.',
             ], 409);

@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Layout from '../../components/Layout';
-import { useAuth } from '../../context/useAuth';
 import api from '../../services/api';
 
 const INITIAL_FORM = {
@@ -9,23 +8,33 @@ const INITIAL_FORM = {
 };
 
 const CategoryManagement = () => {
-    const { isAdmin } = useAuth();
-
     const [categories, setCategories] = useState([]);
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
+    const [deletingId, setDeletingId] = useState(null);
+    const [editingCategoryId, setEditingCategoryId] = useState(null);
+
+    const [formData, setFormData] = useState(INITIAL_FORM);
     const [message, setMessage] = useState('');
     const [error, setError] = useState('');
     const [fieldErrors, setFieldErrors] = useState({});
 
-    const [formData, setFormData] = useState(INITIAL_FORM);
-    const [editingId, setEditingId] = useState(null);
-    const [deletingId, setDeletingId] = useState(null);
+    const isEditMode = Boolean(editingCategoryId);
 
-    const pageTitle = useMemo(() => (editingId ? 'Edit Category' : 'Create Category'), [editingId]);
+    const clearFeedback = () => {
+        setMessage('');
+        setError('');
+        setFieldErrors({});
+    };
+
+    const resetForm = () => {
+        setFormData(INITIAL_FORM);
+        setEditingCategoryId(null);
+    };
 
     const fetchCategories = async () => {
         setLoading(true);
+
         try {
             const response = await api.get('/categories');
             setCategories(Array.isArray(response.data) ? response.data : []);
@@ -39,17 +48,6 @@ const CategoryManagement = () => {
     useEffect(() => {
         fetchCategories();
     }, []);
-
-    const clearStatus = () => {
-        setMessage('');
-        setError('');
-        setFieldErrors({});
-    };
-
-    const resetForm = () => {
-        setFormData(INITIAL_FORM);
-        setEditingId(null);
-    };
 
     const handleChange = (event) => {
         const { name, value } = event.target;
@@ -68,39 +66,33 @@ const CategoryManagement = () => {
         }
     };
 
-    const handleEdit = (category) => {
-        clearStatus();
-        setEditingId(category.id);
+    const startEdit = (category) => {
+        clearFeedback();
+        setEditingCategoryId(category.id);
         setFormData({
             title: category.title || '',
             description: category.description || '',
         });
     };
 
-    const handleCancelEdit = () => {
-        clearStatus();
+    const cancelEdit = () => {
+        clearFeedback();
         resetForm();
     };
 
     const handleSubmit = async (event) => {
         event.preventDefault();
-
-        if (!isAdmin) {
-            setError('You do not have permission to manage categories.');
-            return;
-        }
-
-        clearStatus();
+        clearFeedback();
         setSubmitting(true);
 
-        try {
-            const payload = {
-                title: formData.title.trim(),
-                description: formData.description.trim(),
-            };
+        const payload = {
+            title: formData.title.trim(),
+            description: formData.description.trim(),
+        };
 
-            if (editingId) {
-                await api.patch(`/categories/${editingId}`, payload);
+        try {
+            if (isEditMode) {
+                await api.patch(`/categories/${editingCategoryId}`, payload);
                 setMessage('Category updated successfully.');
             } else {
                 await api.post('/categories', payload);
@@ -122,10 +114,7 @@ const CategoryManagement = () => {
     };
 
     const handleDelete = async (category) => {
-        if (!isAdmin) {
-            setError('You do not have permission to manage categories.');
-            return;
-        }
+        clearFeedback();
 
         const confirmed = window.confirm(
             `Delete category "${category.title}"? This action cannot be undone.`
@@ -135,21 +124,20 @@ const CategoryManagement = () => {
             return;
         }
 
-        clearStatus();
         setDeletingId(category.id);
 
         try {
             await api.delete(`/categories/${category.id}`);
             setMessage('Category deleted successfully.');
 
-            if (editingId === category.id) {
+            if (editingCategoryId === category.id) {
                 resetForm();
             }
 
             await fetchCategories();
         } catch (deleteError) {
-            if (deleteError.response?.status === 409) {
-                setError(deleteError.response?.data?.message || 'Category is used by documents and cannot be deleted.');
+            if (deleteError.response?.status === 409 || deleteError.response?.status === 422) {
+                setError(deleteError.response?.data?.message || 'Unable to delete this category.');
             } else {
                 setError(deleteError.response?.data?.message || 'Failed to delete category.');
             }
@@ -158,14 +146,11 @@ const CategoryManagement = () => {
         }
     };
 
-    if (!isAdmin) {
+    if (loading) {
         return (
             <Layout>
-                <div className="max-w-3xl mx-auto">
-                    <h1 className="text-2xl font-bold text-gray-900 mb-2">Category Management</h1>
-                    <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
-                        You do not have permission to access this page.
-                    </div>
+                <div className="flex items-center justify-center py-16">
+                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
                 </div>
             </Layout>
         );
@@ -173,10 +158,10 @@ const CategoryManagement = () => {
 
     return (
         <Layout>
-            <div className="max-w-5xl mx-auto space-y-6">
+            <div className="max-w-6xl mx-auto space-y-6">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900">Category Management</h1>
-                    <p className="text-gray-500">Create, edit, and remove document categories.</p>
+                    <p className="text-gray-500">Create, update, and organize document categories.</p>
                 </div>
 
                 {message && (
@@ -192,12 +177,14 @@ const CategoryManagement = () => {
                 )}
 
                 <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-                    <h2 className="text-lg font-semibold text-gray-900 mb-4">{pageTitle}</h2>
+                    <h2 className="text-lg font-semibold text-gray-900 mb-4">
+                        {isEditMode ? 'Edit Category' : 'Create Category'}
+                    </h2>
 
                     <form onSubmit={handleSubmit} className="space-y-4">
                         <div>
                             <label htmlFor="title" className="block text-sm font-medium text-gray-700 mb-1">
-                                Title *
+                                Category Title *
                             </label>
                             <input
                                 id="title"
@@ -220,9 +207,9 @@ const CategoryManagement = () => {
                             <textarea
                                 id="description"
                                 name="description"
-                                rows={3}
                                 value={formData.description}
                                 onChange={handleChange}
+                                rows={3}
                                 required
                                 className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
                             />
@@ -231,10 +218,6 @@ const CategoryManagement = () => {
                             )}
                         </div>
 
-                        {fieldErrors.request && (
-                            <p className="text-sm text-red-600">{fieldErrors.request[0]}</p>
-                        )}
-
                         <div className="flex items-center gap-3">
                             <button
                                 type="submit"
@@ -242,18 +225,18 @@ const CategoryManagement = () => {
                                 className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition disabled:opacity-50"
                             >
                                 {submitting
-                                    ? editingId
+                                    ? isEditMode
                                         ? 'Updating...'
                                         : 'Creating...'
-                                    : editingId
+                                    : isEditMode
                                         ? 'Update Category'
                                         : 'Create Category'}
                             </button>
 
-                            {editingId && (
+                            {isEditMode && (
                                 <button
                                     type="button"
-                                    onClick={handleCancelEdit}
+                                    onClick={cancelEdit}
                                     className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition"
                                 >
                                     Cancel Edit
@@ -268,14 +251,8 @@ const CategoryManagement = () => {
                         <h2 className="text-lg font-semibold text-gray-900">Categories</h2>
                     </div>
 
-                    {loading ? (
-                        <div className="flex items-center justify-center py-12">
-                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-                        </div>
-                    ) : categories.length === 0 ? (
-                        <div className="text-center py-12 text-gray-500">
-                            No categories found.
-                        </div>
+                    {categories.length === 0 ? (
+                        <div className="text-center py-12 text-gray-500">No categories found.</div>
                     ) : (
                         <div className="overflow-x-auto">
                             <table className="min-w-full divide-y divide-gray-200">
@@ -295,15 +272,15 @@ const CategoryManagement = () => {
                                                 <div className="inline-flex items-center gap-2">
                                                     <button
                                                         type="button"
-                                                        onClick={() => handleEdit(category)}
+                                                        onClick={() => startEdit(category)}
                                                         className="px-3 py-1.5 text-sm bg-gray-100 text-gray-700 rounded hover:bg-gray-200"
                                                     >
                                                         Edit
                                                     </button>
                                                     <button
                                                         type="button"
-                                                        onClick={() => handleDelete(category)}
                                                         disabled={deletingId === category.id}
+                                                        onClick={() => handleDelete(category)}
                                                         className="px-3 py-1.5 text-sm bg-red-100 text-red-700 rounded hover:bg-red-200 disabled:opacity-50"
                                                     >
                                                         {deletingId === category.id ? 'Deleting...' : 'Delete'}
