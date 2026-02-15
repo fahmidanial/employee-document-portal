@@ -35,5 +35,8 @@ Route::prefix('v1')->group(function () {
         // Master Data
         Route::get('departments', [DepartmentController::class, 'index']);
         Route::get('categories', [DocumentCategoryController::class, 'index']);
+        Route::post('categories', [DocumentCategoryController::class, 'store']);
+        Route::patch('categories/{category}', [DocumentCategoryController::class, 'update']);
+        Route::delete('categories/{category}', [DocumentCategoryController::class, 'destroy']);
     });
 });
