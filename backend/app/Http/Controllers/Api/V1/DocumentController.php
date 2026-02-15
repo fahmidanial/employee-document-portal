@@ -100,9 +100,12 @@ class DocumentController extends Controller
         return response()->json($document->load(['category', 'department', 'uploader']), 201);
     }
 
-    public function show(Document $document)
+    public function show(Request $request, Document $document)
     {
         Gate::authorize('view', $document);
+
+        $this->logViewedActivity($request, $document);
+
         return response()->json($document->load(['category', 'department', 'uploader']), 200);
     }
 
@@ -190,6 +193,31 @@ class DocumentController extends Controller
             'document_id' => $document->id,
             'action' => $action,
             'metadata' => $metadata,
+        ]);
+    }
+
+    private function logViewedActivity(Request $request, Document $document): void
+    {
+        $userId = $request->user()?->id;
+
+        if (!$userId) {
+            return;
+        }
+
+        $hasRecentViewedActivity = DocumentActivity::query()
+            ->where('user_id', $userId)
+            ->where('document_id', $document->id)
+            ->where('action', 'viewed')
+            ->where('created_at', '>=', now()->subSeconds(2))
+            ->exists();
+
+        if ($hasRecentViewedActivity) {
+            return;
+        }
+
+        $this->logActivity($request, $document, 'viewed', [
+            'title' => $document->title,
+            'file_name' => $document->file_name,
         ]);
     }
 
