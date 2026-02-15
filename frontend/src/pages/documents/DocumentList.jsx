@@ -22,6 +22,8 @@ const DocumentList = () => {
     const [search, setSearch] = useState(searchParams.get('search') || '');
     const [categoryId, setCategoryId] = useState(searchParams.get('category_id') || '');
     const [departmentId, setDepartmentId] = useState(searchParams.get('department_id') || '');
+    const [uploadedFrom, setUploadedFrom] = useState(searchParams.get('uploaded_from') || '');
+    const [uploadedTo, setUploadedTo] = useState(searchParams.get('uploaded_to') || '');
     const [sortBy, setSortBy] = useState(searchParams.get('sort_by') || DEFAULT_SORT_BY);
     const [sortDir, setSortDir] = useState(searchParams.get('sort_dir') || DEFAULT_SORT_DIR);
     const page = parseInt(searchParams.get('page') || '1');
@@ -31,12 +33,14 @@ const DocumentList = () => {
         if (search) params.append('search', search);
         if (categoryId) params.append('category_id', categoryId);
         if (departmentId) params.append('department_id', departmentId);
+        if (uploadedFrom) params.append('uploaded_from', uploadedFrom);
+        if (uploadedTo) params.append('uploaded_to', uploadedTo);
         params.append('sort_by', sortBy);
         params.append('sort_dir', sortDir);
         params.append('page', page.toString());
         params.append('per_page', PAGE_SIZE.toString());
         return params.toString();
-    }, [search, categoryId, departmentId, sortBy, sortDir, page]);
+    }, [search, categoryId, departmentId, uploadedFrom, uploadedTo, sortBy, sortDir, page]);
 
     useEffect(() => {
         const fetchMasterData = async () => {
@@ -80,6 +84,8 @@ const DocumentList = () => {
         if (search) params.set('search', search);
         if (categoryId) params.set('category_id', categoryId);
         if (departmentId) params.set('department_id', departmentId);
+        if (uploadedFrom) params.set('uploaded_from', uploadedFrom);
+        if (uploadedTo) params.set('uploaded_to', uploadedTo);
         params.set('sort_by', sortBy);
         params.set('sort_dir', sortDir);
         params.set('page', '1');
@@ -101,6 +107,8 @@ const DocumentList = () => {
         setSearch('');
         setCategoryId('');
         setDepartmentId('');
+        setUploadedFrom('');
+        setUploadedTo('');
         setSortBy(DEFAULT_SORT_BY);
         setSortDir(DEFAULT_SORT_DIR);
         setSearchParams({
@@ -183,7 +191,7 @@ const DocumentList = () => {
 
             {/* Filters */}
             <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-6">
-                <form onSubmit={handleSearch} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <form onSubmit={handleSearch} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
                     <div>
                         <input
                             type="text"
@@ -216,6 +224,26 @@ const DocumentList = () => {
                                 <option key={dept.id} value={dept.id}>{dept.name}</option>
                             ))}
                         </select>
+                    </div>
+                    <div>
+                        <input
+                            type="date"
+                            value={uploadedFrom}
+                            onChange={(e) => setUploadedFrom(e.target.value)}
+                            max={uploadedTo || undefined}
+                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                        />
+                        <p className="text-xs text-gray-400 mt-1">Upload Date From</p>
+                    </div>
+                    <div>
+                        <input
+                            type="date"
+                            value={uploadedTo}
+                            onChange={(e) => setUploadedTo(e.target.value)}
+                            min={uploadedFrom || undefined}
+                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                        />
+                        <p className="text-xs text-gray-400 mt-1">Upload Date To</p>
                     </div>
                     <div className="flex space-x-2">
                         <button
