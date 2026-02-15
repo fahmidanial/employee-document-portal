@@ -3,12 +3,15 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\V1\StoreBulkDocumentRequest;
 use App\Http\Requests\Api\V1\DocumentIndexRequest;
 use App\Http\Requests\Api\V1\StoreDocumentRequest;
 use App\Http\Requests\Api\V1\UpdateDocumentRequest;
 use App\Models\Document;
 use App\Models\DocumentActivity;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 
@@ -98,6 +101,70 @@ class DocumentController extends Controller
         ]);
 
         return response()->json($document->load(['category', 'department', 'uploader']), 201);
+    }
+
+    public function bulkStore(StoreBulkDocumentRequest $request)
+    {
+        Gate::authorize('create', Document::class);
+
+        $validated = $request->validated();
+
+        $deptId = $request->user()->department_id;
+
+        if (array_key_exists('department_id', $validated) && $validated['department_id']) {
+            $deptId = $validated['department_id'];
+        }
+
+        /** @var UploadedFile[] $files */
+        $files = $request->file('files', []);
+        $storedPaths = [];
+
+        try {
+            $createdDocuments = DB::transaction(function () use ($request, $validated, $deptId, $files, &$storedPaths) {
+                $created = [];
+
+                foreach ($files as $file) {
+                    $filePath = $file->store('documents', 'local');
+                    $storedPaths[] = $filePath;
+
+                    $document = Document::create([
+                        'title' => $validated['title'],
+                        'description' => $validated['description'] ?? '',
+                        'category_id' => $validated['category_id'],
+                        'department_id' => $deptId,
+                        'uploaded_by' => $request->user()->id,
+                        'access_level' => $validated['access_level'],
+                        'file_name' => $file->getClientOriginalName(),
+                        'file_path' => $filePath,
+                        'file_type' => $file->getClientOriginalExtension(),
+                        'file_size' => $file->getSize(),
+                    ]);
+
+                    $this->logActivity($request, $document, 'uploaded', [
+                        'title' => $document->title,
+                        'file_name' => $document->file_name,
+                    ]);
+
+                    $created[] = $document;
+                }
+
+                return collect($created)->map(fn(Document $doc) => $doc->load(['category', 'department', 'uploader']))->all();
+            });
+        } catch (\Throwable $exception) {
+            foreach ($storedPaths as $path) {
+                if (Storage::disk('local')->exists($path)) {
+                    Storage::disk('local')->delete($path);
+                }
+            }
+
+            throw $exception;
+        }
+
+        return response()->json([
+            'message' => count($createdDocuments) . ' documents uploaded successfully.',
+            'count' => count($createdDocuments),
+            'documents' => $createdDocuments,
+        ], 201);
     }
 
     public function show(Request $request, Document $document)

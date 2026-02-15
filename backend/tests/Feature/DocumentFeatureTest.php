@@ -82,6 +82,144 @@ class DocumentFeatureTest extends TestCase
         $this->assertTrue(Storage::disk('local')->exists($document->file_path));
     }
 
+    public function test_manager_can_bulk_upload_documents(): void
+    {
+        Storage::fake('local');
+
+        $manager = $this->createUser('manager', $this->departmentA->id);
+        Sanctum::actingAs($manager);
+
+        $response = $this->post('/api/v1/documents/bulk', [
+            'title' => 'Employee Onboarding Pack',
+            'description' => 'Bulk upload batch',
+            'category_id' => $this->categoryA->id,
+            'access_level' => 'public',
+            'files' => [
+                UploadedFile::fake()->create('employee-handbook.pdf', 500, 'application/pdf'),
+                UploadedFile::fake()->create('payroll-guide.docx', 400, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+            ],
+        ], [
+            'Accept' => 'application/json',
+        ]);
+
+        $response
+            ->assertCreated()
+            ->assertJsonPath('count', 2)
+            ->assertJsonCount(2, 'documents');
+
+        $this->assertDatabaseHas('documents', [
+            'title' => 'Employee Onboarding Pack',
+            'uploaded_by' => $manager->id,
+            'department_id' => $this->departmentA->id,
+            'file_name' => 'employee-handbook.pdf',
+        ]);
+
+        $this->assertDatabaseHas('documents', [
+            'title' => 'Employee Onboarding Pack',
+            'uploaded_by' => $manager->id,
+            'department_id' => $this->departmentA->id,
+            'file_name' => 'payroll-guide.docx',
+        ]);
+
+        $documents = Document::query()
+            ->where('uploaded_by', $manager->id)
+            ->whereIn('file_name', ['employee-handbook.pdf', 'payroll-guide.docx'])
+            ->get();
+
+        $this->assertCount(2, $documents);
+
+        foreach ($documents as $document) {
+            $this->assertTrue(Storage::disk('local')->exists($document->file_path));
+
+            $this->assertDatabaseHas('document_activities', [
+                'document_id' => $document->id,
+                'user_id' => $manager->id,
+                'action' => 'uploaded',
+            ]);
+        }
+    }
+
+    public function test_employee_cannot_bulk_upload_documents(): void
+    {
+        Storage::fake('local');
+
+        $employee = $this->createUser('employee', $this->departmentA->id);
+        Sanctum::actingAs($employee);
+
+        $response = $this->post('/api/v1/documents/bulk', [
+            'title' => 'Forbidden batch',
+            'description' => 'Forbidden batch',
+            'category_id' => $this->categoryA->id,
+            'access_level' => 'public',
+            'files' => [
+                UploadedFile::fake()->create('forbidden-upload.pdf', 100, 'application/pdf'),
+            ],
+        ], [
+            'Accept' => 'application/json',
+        ]);
+
+        $response
+            ->assertForbidden()
+            ->assertJsonPath('message', 'You do not have permission to perform this action.');
+
+        $this->assertDatabaseCount('documents', 0);
+        $this->assertCount(0, Storage::disk('local')->allFiles());
+    }
+
+    public function test_bulk_upload_validates_required_files_and_file_types(): void
+    {
+        Storage::fake('local');
+
+        $manager = $this->createUser('manager', $this->departmentA->id);
+        Sanctum::actingAs($manager);
+
+        $missingTitleResponse = $this->post('/api/v1/documents/bulk', [
+            'description' => 'Missing title',
+            'category_id' => $this->categoryA->id,
+            'access_level' => 'public',
+            'files' => [
+                UploadedFile::fake()->create('no-title.pdf', 100, 'application/pdf'),
+            ],
+        ], [
+            'Accept' => 'application/json',
+        ]);
+
+        $missingTitleResponse
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['title']);
+
+        $missingFilesResponse = $this->postJson('/api/v1/documents/bulk', [
+            'title' => 'Missing files batch',
+            'description' => 'Missing files',
+            'category_id' => $this->categoryA->id,
+            'access_level' => 'public',
+        ]);
+
+        $missingFilesResponse
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['files']);
+
+        $invalidTypeResponse = $this->post('/api/v1/documents/bulk', [
+            'title' => 'Invalid type batch',
+            'description' => 'Invalid type batch',
+            'category_id' => $this->categoryA->id,
+            'access_level' => 'public',
+            'files' => [
+                UploadedFile::fake()->create('malicious-script.exe', 120, 'application/octet-stream'),
+            ],
+        ], [
+            'Accept' => 'application/json',
+        ]);
+
+        $invalidTypeResponse
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['files.0']);
+
+        $this->assertDatabaseCount('documents', 0);
+        $this->assertDatabaseCount('document_activities', 0);
+        $this->assertCount(0, Storage::disk('local')->allFiles());
+    }
+
     public function test_employee_cannot_upload_document(): void
     {
         Storage::fake('local');
