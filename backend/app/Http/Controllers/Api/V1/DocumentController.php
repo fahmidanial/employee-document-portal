@@ -40,6 +40,14 @@ class DocumentController extends Controller
             });
         }
 
+        if (array_key_exists('uploaded_from', $validated)) {
+            $query->whereDate('created_at', '>=', $validated['uploaded_from']);
+        }
+
+        if (array_key_exists('uploaded_to', $validated)) {
+            $query->whereDate('created_at', '<=', $validated['uploaded_to']);
+        }
+
         $sortableColumns = [
             'name' => 'title',
             'date' => 'created_at',
