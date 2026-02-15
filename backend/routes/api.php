@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DocumentCategoryController;
 use App\Http\Controllers\Api\V1\DocumentController;
 use App\Http\Controllers\Api\V1\DepartmentController;
+use App\Http\Controllers\Api\V1\UserManagementController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -35,5 +36,14 @@ Route::prefix('v1')->group(function () {
         // Master Data
         Route::get('departments', [DepartmentController::class, 'index']);
         Route::get('categories', [DocumentCategoryController::class, 'index']);
+        Route::post('categories', [DocumentCategoryController::class, 'store']);
+        Route::patch('categories/{category}', [DocumentCategoryController::class, 'update']);
+        Route::delete('categories/{category}', [DocumentCategoryController::class, 'destroy']);
+
+        // Admin User Management
+        Route::get('users', [UserManagementController::class, 'index']);
+        Route::post('users', [UserManagementController::class, 'store']);
+        Route::patch('users/{managedUser}', [UserManagementController::class, 'update']);
+        Route::delete('users/{managedUser}', [UserManagementController::class, 'destroy']);
     });
 });
