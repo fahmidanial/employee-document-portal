@@ -8,6 +8,7 @@ import DocumentList from './pages/documents/DocumentList';
 import DocumentUpload from './pages/documents/DocumentUpload';
 import DocumentDetails from './pages/documents/DocumentDetails';
 import DocumentEdit from './pages/documents/DocumentEdit';
+import CategoryManagement from './pages/admin/CategoryManagement';
 
 function App() {
   return (
@@ -35,6 +36,9 @@ function App() {
           } />
           <Route path="/documents/:id/edit" element={
             <ProtectedRoute><DocumentEdit /></ProtectedRoute>
+          } />
+          <Route path="/admin/categories" element={
+            <ProtectedRoute adminOnly><CategoryManagement /></ProtectedRoute>
           } />
 
           {/* Default Redirect */}
