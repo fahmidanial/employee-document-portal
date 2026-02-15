@@ -6,6 +6,7 @@ use App\Models\Department;
 use App\Models\Document;
 use App\Models\DocumentCategory;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -337,6 +338,61 @@ class DocumentFeatureTest extends TestCase
             'user_id' => $employee->id,
             'action' => 'downloaded',
         ]);
+    }
+
+    public function test_user_can_view_accessible_document_and_view_activity_is_logged(): void
+    {
+        $employee = $this->createUser('employee', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'title' => 'Visible Policy',
+            'access_level' => 'public',
+            'file_name' => 'visible-policy.pdf',
+        ]);
+
+        Sanctum::actingAs($employee);
+
+        $response = $this->getJson('/api/v1/documents/' . $document->id);
+
+        $response
+            ->assertOk()
+            ->assertJsonPath('id', $document->id)
+            ->assertJsonPath('title', 'Visible Policy');
+
+        $this->assertDatabaseHas('document_activities', [
+            'document_id' => $document->id,
+            'user_id' => $employee->id,
+            'action' => 'viewed',
+        ]);
+    }
+
+    public function test_rapid_duplicate_view_requests_only_log_single_view_activity(): void
+    {
+        Carbon::setTestNow('2026-02-15 09:00:00');
+
+        $employee = $this->createUser('employee', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'title' => 'Single View Event Policy',
+            'access_level' => 'public',
+            'file_name' => 'single-view-policy.pdf',
+        ]);
+
+        Sanctum::actingAs($employee);
+
+        $this->getJson('/api/v1/documents/' . $document->id)->assertOk();
+        $this->getJson('/api/v1/documents/' . $document->id)->assertOk();
+
+        $this->assertSame(
+            1,
+            \App\Models\DocumentActivity::query()
+                ->where('user_id', $employee->id)
+                ->where('document_id', $document->id)
+                ->where('action', 'viewed')
+                ->count()
+        );
+
+        Carbon::setTestNow();
     }
 
     public function test_employee_cannot_download_private_document(): void
