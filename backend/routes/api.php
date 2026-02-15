@@ -27,6 +27,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/dashboard/stats', [DashboardController::class, 'stats']);
         Route::get('/dashboard/activities', [DashboardController::class, 'activities']);
 
+        Route::post('documents/bulk', [DocumentController::class, 'bulkStore']);
         Route::get('documents/{document}/download', [DocumentController::class, 'download']);
         Route::get('documents/{document}/preview', [DocumentController::class, 'preview']);
         Route::apiResource('documents', DocumentController::class);
