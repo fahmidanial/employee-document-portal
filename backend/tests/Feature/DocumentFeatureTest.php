@@ -291,6 +291,50 @@ class DocumentFeatureTest extends TestCase
         $this->assertSame([$matchingDocument->id], collect($response->json())->pluck('id')->all());
     }
 
+    public function test_user_can_filter_documents_by_upload_date_range(): void
+    {
+        $admin = $this->createUser('admin');
+
+        Carbon::setTestNow('2026-02-10 09:00:00');
+        $outsideStartRange = $this->createDocument(['title' => 'Outside Start Range']);
+
+        Carbon::setTestNow('2026-02-15 09:00:00');
+        $insideRangeA = $this->createDocument(['title' => 'Inside Range A']);
+
+        Carbon::setTestNow('2026-02-20 09:00:00');
+        $insideRangeB = $this->createDocument(['title' => 'Inside Range B']);
+
+        Carbon::setTestNow('2026-02-25 09:00:00');
+        $outsideEndRange = $this->createDocument(['title' => 'Outside End Range']);
+
+        Carbon::setTestNow();
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/v1/documents?uploaded_from=2026-02-15&uploaded_to=2026-02-20&per_page=all');
+
+        $response->assertOk()->assertJsonCount(2);
+
+        $resultIds = collect($response->json())->pluck('id')->all();
+
+        $this->assertEqualsCanonicalizing([$insideRangeA->id, $insideRangeB->id], $resultIds);
+        $this->assertNotContains($outsideStartRange->id, $resultIds);
+        $this->assertNotContains($outsideEndRange->id, $resultIds);
+    }
+
+    public function test_document_index_rejects_invalid_uploaded_date_range(): void
+    {
+        $admin = $this->createUser('admin');
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/v1/documents?uploaded_from=2026-02-20&uploaded_to=2026-02-10');
+
+        $response
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['uploaded_to']);
+    }
+
     public function test_admin_can_delete_any_document(): void
     {
         Storage::fake('local');
