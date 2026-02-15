@@ -36,7 +36,7 @@ const DocumentEdit = () => {
                     access_level: doc.access_level,
                 });
                 setCategories(catsRes.data);
-            } catch (err) {
+            } catch {
                 setError('Failed to load document');
             } finally {
                 setLoading(false);
