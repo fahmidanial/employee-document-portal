@@ -29,6 +29,10 @@ Route::prefix('v1')->group(function () {
         Route::get('/dashboard/activities', [DashboardController::class, 'activities']);
 
         Route::post('documents/bulk', [DocumentController::class, 'bulkStore']);
+        Route::post('documents/{document}/versions', [DocumentController::class, 'storeVersion']);
+        Route::get('documents/{document}/versions/{version}/preview', [DocumentController::class, 'previewVersion']);
+        Route::get('documents/{document}/versions/{version}/download', [DocumentController::class, 'downloadVersion']);
+        Route::delete('documents/{document}/versions/{version}', [DocumentController::class, 'destroyVersion']);
         Route::get('documents/{document}/download', [DocumentController::class, 'download']);
         Route::get('documents/{document}/preview', [DocumentController::class, 'preview']);
         Route::apiResource('documents', DocumentController::class);
