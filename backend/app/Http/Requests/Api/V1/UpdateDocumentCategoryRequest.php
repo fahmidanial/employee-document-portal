@@ -4,6 +4,7 @@ namespace App\Http\Requests\Api\V1;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class UpdateDocumentCategoryRequest extends FormRequest
 {
@@ -19,13 +20,30 @@ class UpdateDocumentCategoryRequest extends FormRequest
 
         return [
             'title' => [
-                'required',
+                'sometimes',
                 'string',
                 'max:255',
                 Rule::unique('document_categories', 'title')->ignore($categoryId),
             ],
-            'description' => ['required', 'string'],
+            'description' => ['sometimes', 'string'],
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            $updatableFields = ['title', 'description'];
+
+            $hasUpdatableField = collect($updatableFields)
+                ->contains(fn(string $field): bool => $this->exists($field));
+
+            if (!$hasUpdatableField) {
+                $validator->errors()->add(
+                    'request',
+                    'No updatable fields were provided. Please include at least one of: title or description.'
+                );
+            }
+        });
     }
 
     public function messages(): array

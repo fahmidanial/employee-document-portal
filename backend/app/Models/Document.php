@@ -15,6 +15,8 @@ class Document extends Model
     protected $fillable = [
         'title',
         'description',
+        'pdf_text_content',
+        'pdf_text_extracted_at',
         'file_name',
         'file_path',
         'file_type',
@@ -24,6 +26,10 @@ class Document extends Model
         'uploaded_by',
         'access_level',
         'download_count',
+    ];
+
+    protected $casts = [
+        'pdf_text_extracted_at' => 'datetime',
     ];
 
     public function scopeVisibleTo(Builder $query, User $user): Builder
