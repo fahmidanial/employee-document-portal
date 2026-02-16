@@ -7,10 +7,34 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Document extends Model
 {
     use HasFactory;
+
+    protected static function booted(): void
+    {
+        static::created(function (Document $document): void {
+            $hasInitialVersion = $document->versions()->exists();
+
+            if ($hasInitialVersion) {
+                return;
+            }
+
+            $document->versions()->create([
+                'version_number' => 1,
+                'file_name' => $document->file_name,
+                'file_path' => $document->file_path,
+                'file_type' => $document->file_type,
+                'file_size' => $document->file_size,
+                'pdf_text_content' => $document->pdf_text_content,
+                'pdf_text_extracted_at' => $document->pdf_text_extracted_at,
+                'change_notes' => 'Initial version',
+                'uploaded_by' => $document->uploaded_by,
+            ]);
+        });
+    }
 
     protected $fillable = [
         'title',
@@ -71,5 +95,15 @@ class Document extends Model
     public function activities(): HasMany
     {
         return $this->hasMany(DocumentActivity::class);
+    }
+
+    public function versions(): HasMany
+    {
+        return $this->hasMany(DocumentVersion::class)->orderByDesc('version_number');
+    }
+
+    public function latestVersion(): HasOne
+    {
+        return $this->hasOne(DocumentVersion::class)->latestOfMany('version_number');
     }
 }

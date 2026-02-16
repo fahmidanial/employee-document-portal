@@ -82,6 +82,37 @@ class DocumentFeatureTest extends TestCase
         $this->assertTrue(Storage::disk('local')->exists($document->file_path));
     }
 
+    public function test_uploaded_document_has_initial_version_record(): void
+    {
+        Storage::fake('local');
+
+        $manager = $this->createUser('manager', $this->departmentA->id);
+        Sanctum::actingAs($manager);
+
+        $response = $this->post('/api/v1/documents', [
+            'title' => 'Payroll Policy',
+            'description' => 'Initial payroll policy draft',
+            'category_id' => $this->categoryA->id,
+            'access_level' => 'public',
+            'file' => UploadedFile::fake()->create('payroll-policy-v1.pdf', 200, 'application/pdf'),
+        ], [
+            'Accept' => 'application/json',
+        ]);
+
+        $response
+            ->assertCreated()
+            ->assertJsonPath('latest_version.version_number', 1);
+
+        $document = Document::where('title', 'Payroll Policy')->firstOrFail();
+
+        $this->assertDatabaseHas('document_versions', [
+            'document_id' => $document->id,
+            'version_number' => 1,
+            'uploaded_by' => $manager->id,
+            'change_notes' => 'Initial version',
+        ]);
+    }
+
     public function test_manager_can_bulk_upload_documents(): void
     {
         Storage::fake('local');
@@ -243,6 +274,381 @@ class DocumentFeatureTest extends TestCase
 
         $this->assertDatabaseCount('documents', 0);
         $this->assertCount(0, Storage::disk('local')->allFiles());
+    }
+
+    public function test_manager_can_upload_new_document_version(): void
+    {
+        Storage::fake('local');
+
+        $manager = $this->createUser('manager', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'title' => 'Expense Guidelines',
+            'uploaded_by' => $manager->id,
+            'file_name' => 'expense-guidelines-v1.pdf',
+            'file_path' => 'documents/expense-guidelines-v1.pdf',
+            'file_type' => 'pdf',
+            'pdf_text_content' => 'expense guidelines first release',
+            'pdf_text_extracted_at' => now(),
+        ]);
+
+        Storage::disk('local')->put($document->file_path, 'version-1-content');
+
+        Sanctum::actingAs($manager);
+
+        $response = $this->post('/api/v1/documents/' . $document->id . '/versions', [
+            'file' => UploadedFile::fake()->create('expense-guidelines-v2.pdf', 350, 'application/pdf'),
+            'change_notes' => 'Updated reimbursement cap section.',
+        ], [
+            'Accept' => 'application/json',
+        ]);
+
+        $response
+            ->assertCreated()
+            ->assertJsonPath('version.version_number', 2)
+            ->assertJsonPath('document.latest_version.version_number', 2)
+            ->assertJsonPath('document.versions.0.version_number', 2)
+            ->assertJsonPath('document.versions.1.version_number', 1);
+
+        $document->refresh();
+
+        $this->assertSame('expense-guidelines-v2.pdf', $document->file_name);
+
+        $this->assertDatabaseHas('document_versions', [
+            'document_id' => $document->id,
+            'version_number' => 2,
+            'file_name' => 'expense-guidelines-v2.pdf',
+            'change_notes' => 'Updated reimbursement cap section.',
+            'uploaded_by' => $manager->id,
+        ]);
+
+        $this->assertDatabaseHas('document_activities', [
+            'document_id' => $document->id,
+            'user_id' => $manager->id,
+            'action' => 'version_uploaded',
+        ]);
+    }
+
+    public function test_manager_cannot_upload_new_document_version_for_document_owned_by_another_manager(): void
+    {
+        Storage::fake('local');
+
+        $ownerManager = $this->createUser('manager', $this->departmentA->id);
+        $otherManager = $this->createUser('manager', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'title' => 'Owner Specific Document',
+            'uploaded_by' => $ownerManager->id,
+            'department_id' => $this->departmentA->id,
+        ]);
+
+        Sanctum::actingAs($otherManager);
+
+        $response = $this->post('/api/v1/documents/' . $document->id . '/versions', [
+            'file' => UploadedFile::fake()->create('owner-specific-v2.pdf', 150, 'application/pdf'),
+            'change_notes' => 'Attempted unauthorized update',
+        ], [
+            'Accept' => 'application/json',
+        ]);
+
+        $response
+            ->assertForbidden()
+            ->assertJsonPath('message', 'You do not have permission to perform this action.');
+
+        $this->assertDatabaseCount('document_versions', 1);
+    }
+
+    public function test_user_can_download_specific_document_version(): void
+    {
+        Storage::fake('local');
+
+        $employee = $this->createUser('employee', $this->departmentA->id);
+        $manager = $this->createUser('manager', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'title' => 'Travel Policy',
+            'uploaded_by' => $manager->id,
+            'access_level' => 'public',
+            'file_name' => 'travel-policy-v1.pdf',
+            'file_path' => 'documents/travel-policy-v1.pdf',
+            'download_count' => 0,
+        ]);
+
+        $versionTwo = $document->versions()->create([
+            'version_number' => 2,
+            'file_name' => 'travel-policy-v2.pdf',
+            'file_path' => 'documents/travel-policy-v2.pdf',
+            'file_type' => 'pdf',
+            'file_size' => 2048,
+            'change_notes' => 'Added travel class policy.',
+            'uploaded_by' => $manager->id,
+        ]);
+
+        $document->forceFill([
+            'file_name' => $versionTwo->file_name,
+            'file_path' => $versionTwo->file_path,
+            'file_type' => $versionTwo->file_type,
+            'file_size' => $versionTwo->file_size,
+        ])->save();
+
+        $versionOne = $document->versions()->where('version_number', 1)->firstOrFail();
+
+        Storage::disk('local')->put($versionOne->file_path, 'version-1-content');
+        Storage::disk('local')->put($versionTwo->file_path, 'version-2-content');
+
+        Sanctum::actingAs($employee);
+
+        $response = $this->get('/api/v1/documents/' . $document->id . '/versions/' . $versionOne->id . '/download');
+
+        $response->assertOk();
+
+        $contentDisposition = (string) $response->headers->get('content-disposition');
+
+        $this->assertStringContainsString('attachment;', $contentDisposition);
+        $this->assertStringContainsString($versionOne->file_name, $contentDisposition);
+
+        $this->assertDatabaseHas('documents', [
+            'id' => $document->id,
+            'download_count' => 1,
+        ]);
+    }
+
+    public function test_user_can_preview_specific_document_version_inline(): void
+    {
+        Storage::fake('local');
+
+        $employee = $this->createUser('employee', $this->departmentA->id);
+        $manager = $this->createUser('manager', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'title' => 'Benefits Guide',
+            'uploaded_by' => $manager->id,
+            'access_level' => 'public',
+            'file_name' => 'benefits-guide-v1.pdf',
+            'file_path' => 'documents/benefits-guide-v1.pdf',
+            'file_type' => 'pdf',
+        ]);
+
+        $versionTwo = $document->versions()->create([
+            'version_number' => 2,
+            'file_name' => 'benefits-guide-v2.pdf',
+            'file_path' => 'documents/benefits-guide-v2.pdf',
+            'file_type' => 'pdf',
+            'file_size' => 3072,
+            'change_notes' => 'Expanded benefits section.',
+            'uploaded_by' => $manager->id,
+        ]);
+
+        $document->forceFill([
+            'file_name' => $versionTwo->file_name,
+            'file_path' => $versionTwo->file_path,
+            'file_type' => $versionTwo->file_type,
+            'file_size' => $versionTwo->file_size,
+        ])->save();
+
+        $versionOne = $document->versions()->where('version_number', 1)->firstOrFail();
+
+        Storage::disk('local')->put($versionOne->file_path, 'version-1-preview-content');
+        Storage::disk('local')->put($versionTwo->file_path, 'version-2-preview-content');
+
+        Sanctum::actingAs($employee);
+
+        $response = $this->get('/api/v1/documents/' . $document->id . '/versions/' . $versionOne->id . '/preview');
+
+        $response->assertOk();
+
+        $contentDisposition = (string) $response->headers->get('content-disposition');
+        $contentType = (string) $response->headers->get('content-type');
+
+        $this->assertStringContainsString('inline;', $contentDisposition);
+        $this->assertStringContainsString($versionOne->file_name, $contentDisposition);
+        $this->assertStringContainsString('application/pdf', $contentType);
+    }
+
+    public function test_manager_can_delete_non_latest_document_version(): void
+    {
+        Storage::fake('local');
+
+        $manager = $this->createUser('manager', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'title' => 'Leave Policy',
+            'uploaded_by' => $manager->id,
+            'department_id' => $this->departmentA->id,
+            'file_name' => 'leave-policy-v1.pdf',
+            'file_path' => 'documents/leave-policy-v1.pdf',
+            'file_type' => 'pdf',
+        ]);
+
+        $versionTwo = $document->versions()->create([
+            'version_number' => 2,
+            'file_name' => 'leave-policy-v2.pdf',
+            'file_path' => 'documents/leave-policy-v2.pdf',
+            'file_type' => 'pdf',
+            'file_size' => 4096,
+            'change_notes' => 'Revised leave eligibility.',
+            'uploaded_by' => $manager->id,
+        ]);
+
+        $document->forceFill([
+            'file_name' => $versionTwo->file_name,
+            'file_path' => $versionTwo->file_path,
+            'file_type' => $versionTwo->file_type,
+            'file_size' => $versionTwo->file_size,
+        ])->save();
+
+        $versionOne = $document->versions()->where('version_number', 1)->firstOrFail();
+
+        Storage::disk('local')->put($versionOne->file_path, 'version-1-content');
+        Storage::disk('local')->put($versionTwo->file_path, 'version-2-content');
+
+        Sanctum::actingAs($manager);
+
+        $response = $this->deleteJson('/api/v1/documents/' . $document->id . '/versions/' . $versionOne->id);
+
+        $response
+            ->assertOk()
+            ->assertJsonPath('message', 'Document version deleted successfully.')
+            ->assertJsonPath('document.latest_version.version_number', 2)
+            ->assertJsonCount(1, 'document.versions');
+
+        $this->assertDatabaseMissing('document_versions', [
+            'id' => $versionOne->id,
+        ]);
+
+        $this->assertTrue(Storage::disk('local')->exists($versionTwo->file_path));
+        $this->assertFalse(Storage::disk('local')->exists($versionOne->file_path));
+
+        $this->assertDatabaseHas('document_activities', [
+            'document_id' => $document->id,
+            'user_id' => $manager->id,
+            'action' => 'version_deleted',
+        ]);
+    }
+
+    public function test_manager_cannot_delete_latest_document_version(): void
+    {
+        Storage::fake('local');
+
+        $manager = $this->createUser('manager', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'title' => 'Code of Conduct',
+            'uploaded_by' => $manager->id,
+            'file_name' => 'code-of-conduct-v1.pdf',
+            'file_path' => 'documents/code-of-conduct-v1.pdf',
+            'file_type' => 'pdf',
+        ]);
+
+        Storage::disk('local')->put($document->file_path, 'code-of-conduct-v1-content');
+
+        Sanctum::actingAs($manager);
+
+        $latestVersion = $document->latestVersion;
+
+        $response = $this->deleteJson('/api/v1/documents/' . $document->id . '/versions/' . $latestVersion->id);
+
+        $response
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'Latest version cannot be deleted. Upload a newer version first.');
+
+        $this->assertDatabaseHas('document_versions', [
+            'id' => $latestVersion->id,
+        ]);
+
+        $this->assertTrue(Storage::disk('local')->exists($document->file_path));
+    }
+
+    public function test_manager_cannot_delete_version_of_document_owned_by_another_manager(): void
+    {
+        Storage::fake('local');
+
+        $ownerManager = $this->createUser('manager', $this->departmentA->id);
+        $otherManager = $this->createUser('manager', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'title' => 'Owner Versioned Doc',
+            'uploaded_by' => $ownerManager->id,
+            'department_id' => $this->departmentA->id,
+            'file_name' => 'owner-doc-v1.pdf',
+            'file_path' => 'documents/owner-doc-v1.pdf',
+        ]);
+
+        $versionTwo = $document->versions()->create([
+            'version_number' => 2,
+            'file_name' => 'owner-doc-v2.pdf',
+            'file_path' => 'documents/owner-doc-v2.pdf',
+            'file_type' => 'pdf',
+            'file_size' => 2048,
+            'uploaded_by' => $ownerManager->id,
+        ]);
+
+        $document->forceFill([
+            'file_name' => $versionTwo->file_name,
+            'file_path' => $versionTwo->file_path,
+            'file_type' => $versionTwo->file_type,
+            'file_size' => $versionTwo->file_size,
+        ])->save();
+
+        $versionOne = $document->versions()->where('version_number', 1)->firstOrFail();
+
+        Storage::disk('local')->put($versionOne->file_path, 'owner-v1');
+        Storage::disk('local')->put($versionTwo->file_path, 'owner-v2');
+
+        Sanctum::actingAs($otherManager);
+
+        $response = $this->deleteJson('/api/v1/documents/' . $document->id . '/versions/' . $versionOne->id);
+
+        $response
+            ->assertForbidden()
+            ->assertJsonPath('message', 'You do not have permission to perform this action.');
+
+        $this->assertDatabaseHas('document_versions', [
+            'id' => $versionOne->id,
+        ]);
+    }
+
+    public function test_document_search_matches_text_from_previous_versions(): void
+    {
+        $admin = $this->createUser('admin');
+        $manager = $this->createUser('manager', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'title' => 'Compensation Handbook',
+            'uploaded_by' => $manager->id,
+            'file_type' => 'pdf',
+            'pdf_text_content' => 'legacy-clause retirement benefits matrix',
+            'pdf_text_extracted_at' => now(),
+        ]);
+
+        $document->versions()->create([
+            'version_number' => 2,
+            'file_name' => 'compensation-handbook-v2.pdf',
+            'file_path' => 'documents/compensation-handbook-v2.pdf',
+            'file_type' => 'pdf',
+            'file_size' => 3072,
+            'pdf_text_content' => 'new compensation band and travel allowance updates',
+            'pdf_text_extracted_at' => now(),
+            'change_notes' => 'Updated compensation section.',
+            'uploaded_by' => $manager->id,
+        ]);
+
+        $document->forceFill([
+            'file_name' => 'compensation-handbook-v2.pdf',
+            'file_path' => 'documents/compensation-handbook-v2.pdf',
+            'file_type' => 'pdf',
+            'file_size' => 3072,
+            'pdf_text_content' => 'new compensation band and travel allowance updates',
+            'pdf_text_extracted_at' => now(),
+        ])->save();
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/v1/documents?search=legacy-clause&per_page=all');
+
+        $response->assertOk()->assertJsonCount(1);
+
+        $this->assertSame([$document->id], collect($response->json())->pluck('id')->all());
     }
 
     public function test_user_can_search_documents(): void
