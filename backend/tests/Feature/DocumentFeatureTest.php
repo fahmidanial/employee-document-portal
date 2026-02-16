@@ -268,6 +268,35 @@ class DocumentFeatureTest extends TestCase
         $this->assertSame([$matchingDocument->id], collect($response->json())->pluck('id')->all());
     }
 
+    public function test_user_can_search_documents_by_pdf_text_content(): void
+    {
+        $admin = $this->createUser('admin');
+
+        $matchingDocument = $this->createDocument([
+            'title' => 'Travel Claim Form',
+            'description' => 'Travel reimbursement procedures',
+            'file_type' => 'pdf',
+            'pdf_text_content' => 'Annual bonus policy and payroll adjustment details for 2026',
+            'pdf_text_extracted_at' => now(),
+        ]);
+
+        $this->createDocument([
+            'title' => 'Recruitment Plan',
+            'description' => 'Hiring roadmap for Q3',
+            'file_type' => 'pdf',
+            'pdf_text_content' => 'Talent pipeline and interview steps',
+            'pdf_text_extracted_at' => now(),
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/v1/documents?search=payroll%20adjustment&per_page=all');
+
+        $response->assertOk()->assertJsonCount(1);
+
+        $this->assertSame([$matchingDocument->id], collect($response->json())->pluck('id')->all());
+    }
+
     public function test_user_can_filter_documents_by_category(): void
     {
         $admin = $this->createUser('admin');
@@ -440,6 +469,34 @@ class DocumentFeatureTest extends TestCase
         Sanctum::actingAs($employee);
 
         $response = $this->getJson('/api/v1/documents?per_page=all');
+
+        $response->assertOk()->assertJsonCount(1);
+
+        $this->assertSame([$publicDocument->id], collect($response->json())->pluck('id')->all());
+    }
+
+    public function test_pdf_text_search_still_respects_visibility_rules(): void
+    {
+        $employee = $this->createUser('employee', $this->departmentA->id);
+
+        $publicDocument = $this->createDocument([
+            'title' => 'Public Benefits Guide',
+            'access_level' => 'public',
+            'pdf_text_content' => 'confidential-token visible public snippet',
+            'pdf_text_extracted_at' => now(),
+        ]);
+
+        $this->createDocument([
+            'title' => 'Private Payroll Notes',
+            'access_level' => 'private',
+            'department_id' => $this->departmentA->id,
+            'pdf_text_content' => 'confidential-token hidden private snippet',
+            'pdf_text_extracted_at' => now(),
+        ]);
+
+        Sanctum::actingAs($employee);
+
+        $response = $this->getJson('/api/v1/documents?search=confidential-token&per_page=all');
 
         $response->assertOk()->assertJsonCount(1);
 
@@ -684,6 +741,8 @@ class DocumentFeatureTest extends TestCase
         $defaultAttributes = [
             'title' => 'Document ' . Str::uuid(),
             'description' => 'Test document description',
+            'pdf_text_content' => null,
+            'pdf_text_extracted_at' => null,
             'file_name' => 'document.pdf',
             'file_path' => 'documents/' . Str::uuid() . '.pdf',
             'file_type' => 'pdf',

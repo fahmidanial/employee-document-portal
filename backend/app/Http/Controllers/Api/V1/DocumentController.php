@@ -9,6 +9,7 @@ use App\Http\Requests\Api\V1\StoreDocumentRequest;
 use App\Http\Requests\Api\V1\UpdateDocumentRequest;
 use App\Models\Document;
 use App\Models\DocumentActivity;
+use App\Services\PdfTextExtractor;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +18,11 @@ use Illuminate\Support\Facades\Storage;
 
 class DocumentController extends Controller
 {
+    public function __construct(
+        private readonly PdfTextExtractor $pdfTextExtractor,
+    ) {
+    }
+
     public function index(DocumentIndexRequest $request)
     {
         $validated = $request->validated();
@@ -36,7 +42,8 @@ class DocumentController extends Controller
             $search = mb_strtolower($validated['search']);
             $query->where(function ($q) use ($search) {
                 $q->whereRaw('LOWER(title) LIKE ?', ["%{$search}%"])
-                    ->orWhereRaw('LOWER(description) LIKE ?', ["%{$search}%"]);
+                    ->orWhereRaw('LOWER(description) LIKE ?', ["%{$search}%"])
+                    ->orWhereRaw('LOWER(pdf_text_content) LIKE ?', ["%{$search}%"]);
             });
         }
 
@@ -89,10 +96,13 @@ class DocumentController extends Controller
 
         $file = $request->file('file');
         $filePath = $file->store('documents', 'local');
+        $pdfIndexPayload = $this->extractPdfIndexPayload($file, $filePath);
 
         $document = Document::create([
             'title' => $validated['title'],
             'description' => $validated['description'] ?? '',
+            'pdf_text_content' => $pdfIndexPayload['pdf_text_content'],
+            'pdf_text_extracted_at' => $pdfIndexPayload['pdf_text_extracted_at'],
             'category_id' => $validated['category_id'],
             'department_id' => $deptId,
             'uploaded_by' => $request->user()->id,
@@ -134,10 +144,13 @@ class DocumentController extends Controller
                 foreach ($files as $file) {
                     $filePath = $file->store('documents', 'local');
                     $storedPaths[] = $filePath;
+                    $pdfIndexPayload = $this->extractPdfIndexPayload($file, $filePath);
 
                     $document = Document::create([
                         'title' => $validated['title'],
                         'description' => $validated['description'] ?? '',
+                        'pdf_text_content' => $pdfIndexPayload['pdf_text_content'],
+                        'pdf_text_extracted_at' => $pdfIndexPayload['pdf_text_extracted_at'],
                         'category_id' => $validated['category_id'],
                         'department_id' => $deptId,
                         'uploaded_by' => $request->user()->id,
@@ -307,5 +320,26 @@ class DocumentController extends Controller
             'ppt', 'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
             default => 'application/octet-stream',
         };
+    }
+
+    private function extractPdfIndexPayload(UploadedFile $file, string $relativePath): array
+    {
+        $isPdf = mb_strtolower($file->getClientOriginalExtension()) === 'pdf';
+        $extractedAt = now();
+
+        if (!$isPdf) {
+            return [
+                'pdf_text_content' => null,
+                'pdf_text_extracted_at' => null,
+            ];
+        }
+
+        $absolutePath = Storage::disk('local')->path($relativePath);
+        $pdfTextContent = $this->pdfTextExtractor->extractFromPath($absolutePath);
+
+        return [
+            'pdf_text_content' => $pdfTextContent,
+            'pdf_text_extracted_at' => $extractedAt,
+        ];
     }
 }
