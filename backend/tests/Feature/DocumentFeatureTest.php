@@ -9,6 +9,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -249,6 +250,206 @@ class DocumentFeatureTest extends TestCase
         $this->assertDatabaseCount('documents', 0);
         $this->assertDatabaseCount('document_activities', 0);
         $this->assertCount(0, Storage::disk('local')->allFiles());
+    }
+
+    public function test_manager_can_upload_document_with_expiry_date(): void
+    {
+        Storage::fake('local');
+
+        $manager = $this->createUser('manager', $this->departmentA->id);
+        Sanctum::actingAs($manager);
+
+        $response = $this->post('/api/v1/documents', [
+            'title' => 'Quarterly Compliance',
+            'description' => 'Valid until quarter end',
+            'category_id' => $this->categoryA->id,
+            'access_level' => 'public',
+            'expires_at' => now()->addDays(30)->toDateString(),
+            'file' => UploadedFile::fake()->create('quarterly-compliance.pdf', 200, 'application/pdf'),
+        ], [
+            'Accept' => 'application/json',
+        ]);
+
+        $response
+            ->assertCreated()
+            ->assertJsonPath('title', 'Quarterly Compliance')
+            ->assertJsonPath('is_archived', false);
+
+        $this->assertStringStartsWith(
+            now()->addDays(30)->toDateString(),
+            (string) $response->json('expires_at')
+        );
+    }
+
+    public function test_document_store_rejects_past_expiry_date(): void
+    {
+        Storage::fake('local');
+
+        $manager = $this->createUser('manager', $this->departmentA->id);
+        Sanctum::actingAs($manager);
+
+        $response = $this->post('/api/v1/documents', [
+            'title' => 'Outdated Notice',
+            'description' => 'Should fail validation',
+            'category_id' => $this->categoryA->id,
+            'access_level' => 'public',
+            'expires_at' => now()->subDay()->toDateString(),
+            'file' => UploadedFile::fake()->create('outdated-notice.pdf', 120, 'application/pdf'),
+        ], [
+            'Accept' => 'application/json',
+        ]);
+
+        $response
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['expires_at']);
+    }
+
+    public function test_manager_can_bulk_upload_documents_with_expiry_date(): void
+    {
+        Storage::fake('local');
+
+        $manager = $this->createUser('manager', $this->departmentA->id);
+        Sanctum::actingAs($manager);
+
+        $expiryDate = now()->addDays(14)->toDateString();
+
+        $response = $this->post('/api/v1/documents/bulk', [
+            'title' => 'Temporary Circular',
+            'description' => 'Bulk docs with expiry',
+            'category_id' => $this->categoryA->id,
+            'access_level' => 'public',
+            'expires_at' => $expiryDate,
+            'files' => [
+                UploadedFile::fake()->create('temp-circular-1.pdf', 100, 'application/pdf'),
+                UploadedFile::fake()->create('temp-circular-2.pdf', 100, 'application/pdf'),
+            ],
+        ], [
+            'Accept' => 'application/json',
+        ]);
+
+        $response
+            ->assertCreated();
+
+        $this->assertStringStartsWith($expiryDate, (string) $response->json('documents.0.expires_at'));
+        $this->assertStringStartsWith($expiryDate, (string) $response->json('documents.1.expires_at'));
+
+        $this->assertDatabaseCount('documents', 2);
+    }
+
+    public function test_default_document_index_hides_expired_documents_even_before_archive_job_runs(): void
+    {
+        $employee = $this->createUser('employee', $this->departmentA->id);
+
+        $expiredDocument = $this->createDocument([
+            'title' => 'Expired Public Document',
+            'access_level' => 'public',
+            'expires_at' => now()->subDay()->toDateString(),
+            'is_archived' => false,
+            'archived_at' => null,
+            'archived_reason' => null,
+        ]);
+
+        $activeDocument = $this->createDocument([
+            'title' => 'Active Public Document',
+            'access_level' => 'public',
+            'expires_at' => now()->addDay()->toDateString(),
+            'is_archived' => false,
+        ]);
+
+        Sanctum::actingAs($employee);
+
+        $response = $this->getJson('/api/v1/documents?per_page=all');
+
+        $response->assertOk()->assertJsonCount(1);
+
+        $ids = collect($response->json())->pluck('id')->all();
+
+        $this->assertSame([$activeDocument->id], $ids);
+        $this->assertNotContains($expiredDocument->id, $ids);
+    }
+
+    public function test_downloading_expired_document_auto_archives_and_returns_gone(): void
+    {
+        Storage::fake('local');
+
+        $employee = $this->createUser('employee', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'title' => 'Expired Download Doc',
+            'access_level' => 'public',
+            'expires_at' => now()->subDay()->toDateString(),
+            'is_archived' => false,
+            'archived_at' => null,
+            'archived_reason' => null,
+            'file_name' => 'expired-download-doc.pdf',
+            'file_path' => 'documents/expired-download-doc.pdf',
+        ]);
+
+        Storage::disk('local')->put($document->file_path, 'expired-content');
+
+        Sanctum::actingAs($employee);
+
+        $response = $this->getJson('/api/v1/documents/' . $document->id . '/download');
+
+        $response
+            ->assertStatus(410)
+            ->assertJsonPath('message', 'This document has been archived and is no longer accessible.');
+
+        $document->refresh();
+
+        $this->assertTrue($document->is_archived);
+        $this->assertSame('expired', $document->archived_reason);
+        $this->assertNotNull($document->archived_at);
+
+        $this->assertDatabaseHas('document_activities', [
+            'document_id' => $document->id,
+            'action' => 'archived',
+        ]);
+
+        $this->assertDatabaseMissing('document_activities', [
+            'document_id' => $document->id,
+            'user_id' => $employee->id,
+            'action' => 'downloaded',
+        ]);
+    }
+
+    public function test_previewing_expired_document_auto_archives_and_returns_gone(): void
+    {
+        Storage::fake('local');
+
+        $employee = $this->createUser('employee', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'title' => 'Expired Preview Doc',
+            'access_level' => 'public',
+            'expires_at' => now()->subDay()->toDateString(),
+            'is_archived' => false,
+            'archived_at' => null,
+            'archived_reason' => null,
+            'file_name' => 'expired-preview-doc.pdf',
+            'file_path' => 'documents/expired-preview-doc.pdf',
+        ]);
+
+        Storage::disk('local')->put($document->file_path, 'expired-preview-content');
+
+        Sanctum::actingAs($employee);
+
+        $response = $this->getJson('/api/v1/documents/' . $document->id . '/preview');
+
+        $response
+            ->assertStatus(410)
+            ->assertJsonPath('message', 'This document has been archived and is no longer accessible.');
+
+        $document->refresh();
+
+        $this->assertTrue($document->is_archived);
+        $this->assertSame('expired', $document->archived_reason);
+        $this->assertNotNull($document->archived_at);
+
+        $this->assertDatabaseHas('document_activities', [
+            'document_id' => $document->id,
+            'action' => 'archived',
+        ]);
     }
 
     public function test_employee_cannot_upload_document(): void

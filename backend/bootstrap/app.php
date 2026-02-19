@@ -11,6 +11,7 @@ use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use App\Console\Commands\ArchiveExpiredDocumentsCommand;
 use App\Console\Commands\BackfillDocumentPdfTextCommand;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -22,6 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withCommands([
         BackfillDocumentPdfTextCommand::class,
+        ArchiveExpiredDocumentsCommand::class,
     ])
     ->withMiddleware(function (Middleware $middleware): void {
         //

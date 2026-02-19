@@ -12,6 +12,7 @@ use App\Models\Document;
 use App\Models\DocumentActivity;
 use App\Models\DocumentVersion;
 use App\Services\PdfTextExtractor;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +31,20 @@ class DocumentController extends Controller
         $validated = $request->validated();
 
         $user = $request->user();
-        $query = Document::query()->visibleTo($user);
+        $archivedFilter = $validated['archived'] ?? 'no';
+        $includeArchived = $user->isAdmin() && in_array($archivedFilter, ['all', 'yes'], true);
+
+        $query = Document::query()->visibleTo($user, $includeArchived);
+
+        if ($archivedFilter === 'yes') {
+            $query->where('is_archived', true);
+        } elseif ($archivedFilter === 'no') {
+            $query->where(function (Builder $expiryQuery): void {
+                $expiryQuery
+                    ->whereNull('expires_at')
+                    ->orWhereDate('expires_at', '>=', now()->toDateString());
+            });
+        }
 
         if (array_key_exists('category_id', $validated)) {
             $query->where('category_id', $validated['category_id']);
@@ -58,6 +72,14 @@ class DocumentController extends Controller
 
         if (array_key_exists('uploaded_to', $validated)) {
             $query->whereDate('created_at', '<=', $validated['uploaded_to']);
+        }
+
+        if (array_key_exists('expires_from', $validated)) {
+            $query->whereDate('expires_at', '>=', $validated['expires_from']);
+        }
+
+        if (array_key_exists('expires_to', $validated)) {
+            $query->whereDate('expires_at', '<=', $validated['expires_to']);
         }
 
         $sortableColumns = [
@@ -118,6 +140,10 @@ class DocumentController extends Controller
             'department_id' => $deptId,
             'uploaded_by' => $request->user()->id,
             'access_level' => $validated['access_level'],
+            'expires_at' => $validated['expires_at'] ?? null,
+            'is_archived' => false,
+            'archived_at' => null,
+            'archived_reason' => null,
             'file_name' => $file->getClientOriginalName(),
             'file_path' => $filePath,
             'file_type' => $file->getClientOriginalExtension(),
@@ -166,6 +192,10 @@ class DocumentController extends Controller
                         'department_id' => $deptId,
                         'uploaded_by' => $request->user()->id,
                         'access_level' => $validated['access_level'],
+                        'expires_at' => $validated['expires_at'] ?? null,
+                        'is_archived' => false,
+                        'archived_at' => null,
+                        'archived_reason' => null,
                         'file_name' => $file->getClientOriginalName(),
                         'file_path' => $filePath,
                         'file_type' => $file->getClientOriginalExtension(),
@@ -201,6 +231,12 @@ class DocumentController extends Controller
 
     public function show(Request $request, Document $document)
     {
+        $this->archiveDocumentIfExpired($document);
+
+        if ($document->is_archived && !$request->user()?->isAdmin()) {
+            return response()->json(['message' => 'The requested resource was not found.'], 404);
+        }
+
         Gate::authorize('view', $document);
 
         $this->logViewedActivity($request, $document);
@@ -222,6 +258,13 @@ class DocumentController extends Controller
         Gate::authorize('update', $document);
 
         $validated = $request->validated();
+
+        if (array_key_exists('expires_at', $validated) && $document->is_archived) {
+            $validated['is_archived'] = false;
+            $validated['archived_at'] = null;
+            $validated['archived_reason'] = null;
+        }
+
         $changedFields = array_keys($validated);
 
         $document->update($validated);
@@ -263,6 +306,12 @@ class DocumentController extends Controller
 
     public function download(Request $request, Document $document)
     {
+        $this->archiveDocumentIfExpired($document);
+
+        if ($document->is_archived) {
+            return response()->json(['message' => 'This document has been archived and is no longer accessible.'], 410);
+        }
+
         Gate::authorize('view', $document);
 
         $latestVersion = $document->latestVersion;
@@ -291,6 +340,12 @@ class DocumentController extends Controller
 
     public function downloadVersion(Request $request, Document $document, DocumentVersion $version)
     {
+        $this->archiveDocumentIfExpired($document);
+
+        if ($document->is_archived) {
+            return response()->json(['message' => 'This document has been archived and is no longer accessible.'], 410);
+        }
+
         Gate::authorize('view', $document);
 
         if ($version->document_id !== $document->id) {
@@ -317,6 +372,12 @@ class DocumentController extends Controller
 
     public function preview(Document $document)
     {
+        $this->archiveDocumentIfExpired($document);
+
+        if ($document->is_archived) {
+            return response()->json(['message' => 'This document has been archived and is no longer accessible.'], 410);
+        }
+
         Gate::authorize('view', $document);
 
         $latestVersion = $document->latestVersion;
@@ -330,6 +391,12 @@ class DocumentController extends Controller
 
     public function previewVersion(Document $document, DocumentVersion $version)
     {
+        $this->archiveDocumentIfExpired($document);
+
+        if ($document->is_archived) {
+            return response()->json(['message' => 'This document has been archived and is no longer accessible.'], 410);
+        }
+
         Gate::authorize('view', $document);
 
         if ($version->document_id !== $document->id) {
@@ -341,6 +408,12 @@ class DocumentController extends Controller
 
     public function storeVersion(StoreDocumentVersionRequest $request, Document $document)
     {
+        $this->archiveDocumentIfExpired($document);
+
+        if ($document->is_archived) {
+            return response()->json(['message' => 'Archived documents cannot be modified.'], 422);
+        }
+
         Gate::authorize('update', $document);
 
         $validated = $request->validated();
@@ -412,6 +485,12 @@ class DocumentController extends Controller
 
     public function destroyVersion(Request $request, Document $document, DocumentVersion $version)
     {
+        $this->archiveDocumentIfExpired($document);
+
+        if ($document->is_archived) {
+            return response()->json(['message' => 'Archived documents cannot be modified.'], 422);
+        }
+
         Gate::authorize('update', $document);
 
         if ($version->document_id !== $document->id) {
@@ -467,6 +546,35 @@ class DocumentController extends Controller
             'document_id' => $document->id,
             'action' => $action,
             'metadata' => $metadata,
+        ]);
+    }
+
+    private function archiveDocumentIfExpired(Document $document): void
+    {
+        if ($document->is_archived || !$document->expires_at) {
+            return;
+        }
+
+        if ($document->expires_at->toDateString() >= now()->toDateString()) {
+            return;
+        }
+
+        $document->forceFill([
+            'is_archived' => true,
+            'archived_at' => now(),
+            'archived_reason' => 'expired',
+        ])->save();
+
+        DocumentActivity::create([
+            'user_id' => null,
+            'document_id' => $document->id,
+            'action' => 'archived',
+            'metadata' => [
+                'title' => $document->title,
+                'reason' => 'expired',
+                'expires_at' => $document->expires_at->toDateString(),
+                'archived_by' => 'system',
+            ],
         ]);
     }
 
