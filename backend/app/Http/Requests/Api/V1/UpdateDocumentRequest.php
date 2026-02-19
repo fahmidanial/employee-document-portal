@@ -19,6 +19,7 @@ class UpdateDocumentRequest extends FormRequest
             'description' => ['sometimes', 'nullable', 'string'],
             'category_id' => ['sometimes', 'integer', 'exists:document_categories,id'],
             'access_level' => ['sometimes', 'string', 'in:public,department,private'],
+            'expires_at' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'after_or_equal:today'],
         ];
     }
 
@@ -35,13 +36,16 @@ class UpdateDocumentRequest extends FormRequest
 
             'access_level.string' => 'Access level must be a valid text value.',
             'access_level.in' => 'Access level must be one of: public, department, or private.',
+
+            'expires_at.date_format' => 'Expiry date must use YYYY-MM-DD format.',
+            'expires_at.after_or_equal' => 'Expiry date must be today or a future date.',
         ];
     }
 
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
-            $updatableFields = ['title', 'description', 'category_id', 'access_level'];
+            $updatableFields = ['title', 'description', 'category_id', 'access_level', 'expires_at'];
 
             $hasUpdatableField = collect($updatableFields)
                 ->contains(fn(string $field): bool => $this->exists($field));
@@ -49,7 +53,7 @@ class UpdateDocumentRequest extends FormRequest
             if (!$hasUpdatableField) {
                 $validator->errors()->add(
                     'request',
-                    'No updatable fields were provided. Please include at least one of: title, description, category_id, or access_level.'
+                    'No updatable fields were provided. Please include at least one of: title, description, category_id, access_level, or expires_at.'
                 );
             }
         });

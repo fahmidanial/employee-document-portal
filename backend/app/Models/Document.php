@@ -49,15 +49,26 @@ class Document extends Model
         'department_id',
         'uploaded_by',
         'access_level',
+        'expires_at',
+        'is_archived',
+        'archived_at',
+        'archived_reason',
         'download_count',
     ];
 
     protected $casts = [
         'pdf_text_extracted_at' => 'datetime',
+        'expires_at' => 'date',
+        'is_archived' => 'boolean',
+        'archived_at' => 'datetime',
     ];
 
-    public function scopeVisibleTo(Builder $query, User $user): Builder
+    public function scopeVisibleTo(Builder $query, User $user, bool $includeArchived = false): Builder
     {
+        if (!$includeArchived) {
+            $query->where('is_archived', false);
+        }
+
         if ($user->isAdmin()) {
             return $query;
         }
@@ -75,6 +86,23 @@ class Document extends Model
         }
 
         return $query->whereRaw('1 = 0');
+    }
+
+    public function scopeArchived(Builder $query): Builder
+    {
+        return $query->where('is_archived', true);
+    }
+
+    public function scopeNotArchived(Builder $query): Builder
+    {
+        return $query->where('is_archived', false);
+    }
+
+    public function scopeExpired(Builder $query): Builder
+    {
+        return $query
+            ->whereNotNull('expires_at')
+            ->whereDate('expires_at', '<', now()->toDateString());
     }
 
     public function category(): BelongsTo

@@ -19,6 +19,9 @@ class DocumentIndexRequest extends FormRequest
             'search' => ['nullable', 'string', 'max:255'],
             'uploaded_from' => ['nullable', 'date_format:Y-m-d'],
             'uploaded_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:uploaded_from'],
+            'expires_from' => ['nullable', 'date_format:Y-m-d'],
+            'expires_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:expires_from'],
+            'archived' => ['nullable', 'string', 'in:all,yes,no'],
             'per_page' => ['nullable', 'regex:/^(all|[1-9][0-9]*)$/'],
             'sort_by' => ['nullable', 'string', 'in:name,date,downloads,size'],
             'sort_dir' => ['nullable', 'string', 'in:asc,desc'],
@@ -41,6 +44,14 @@ class DocumentIndexRequest extends FormRequest
 
             'uploaded_to.date_format' => 'Uploaded to date must use YYYY-MM-DD format.',
             'uploaded_to.after_or_equal' => 'Uploaded to date must be on or after uploaded from date.',
+
+            'expires_from.date_format' => 'Expiry from date must use YYYY-MM-DD format.',
+
+            'expires_to.date_format' => 'Expiry to date must use YYYY-MM-DD format.',
+            'expires_to.after_or_equal' => 'Expiry to date must be on or after expiry from date.',
+
+            'archived.string' => 'Archived filter must be a valid text value.',
+            'archived.in' => 'Archived filter must be one of: all, yes, or no.',
 
             'per_page.regex' => 'per_page must be a positive number (for example: 10) or the word "all".',
 
@@ -87,6 +98,24 @@ class DocumentIndexRequest extends FormRequest
         if ($this->has('uploaded_to') && is_string($this->input('uploaded_to'))) {
             $this->merge([
                 'uploaded_to' => trim($this->input('uploaded_to')),
+            ]);
+        }
+
+        if ($this->has('expires_from') && is_string($this->input('expires_from'))) {
+            $this->merge([
+                'expires_from' => trim($this->input('expires_from')),
+            ]);
+        }
+
+        if ($this->has('expires_to') && is_string($this->input('expires_to'))) {
+            $this->merge([
+                'expires_to' => trim($this->input('expires_to')),
+            ]);
+        }
+
+        if ($this->has('archived') && is_string($this->input('archived'))) {
+            $this->merge([
+                'archived' => strtolower(trim($this->input('archived'))),
             ]);
         }
     }
