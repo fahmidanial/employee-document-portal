@@ -24,6 +24,10 @@ const DocumentList = () => {
     const [departmentId, setDepartmentId] = useState(searchParams.get('department_id') || '');
     const [uploadedFrom, setUploadedFrom] = useState(searchParams.get('uploaded_from') || '');
     const [uploadedTo, setUploadedTo] = useState(searchParams.get('uploaded_to') || '');
+    const [archived, setArchived] = useState(() => {
+        const value = (searchParams.get('archived') || 'no').toLowerCase();
+        return ['all', 'yes', 'no'].includes(value) ? value : 'no';
+    });
     const [sortBy, setSortBy] = useState(searchParams.get('sort_by') || DEFAULT_SORT_BY);
     const [sortDir, setSortDir] = useState(searchParams.get('sort_dir') || DEFAULT_SORT_DIR);
     const page = parseInt(searchParams.get('page') || '1');
@@ -35,12 +39,13 @@ const DocumentList = () => {
         if (departmentId) params.append('department_id', departmentId);
         if (uploadedFrom) params.append('uploaded_from', uploadedFrom);
         if (uploadedTo) params.append('uploaded_to', uploadedTo);
+        if (isAdmin) params.append('archived', archived);
         params.append('sort_by', sortBy);
         params.append('sort_dir', sortDir);
         params.append('page', page.toString());
         params.append('per_page', PAGE_SIZE.toString());
         return params.toString();
-    }, [search, categoryId, departmentId, uploadedFrom, uploadedTo, sortBy, sortDir, page]);
+    }, [search, categoryId, departmentId, uploadedFrom, uploadedTo, archived, sortBy, sortDir, page, isAdmin]);
 
     useEffect(() => {
         const fetchMasterData = async () => {
@@ -86,6 +91,9 @@ const DocumentList = () => {
         if (departmentId) params.set('department_id', departmentId);
         if (uploadedFrom) params.set('uploaded_from', uploadedFrom);
         if (uploadedTo) params.set('uploaded_to', uploadedTo);
+        if (isAdmin) {
+            params.set('archived', archived);
+        }
         params.set('sort_by', sortBy);
         params.set('sort_dir', sortDir);
         params.set('page', '1');
@@ -97,6 +105,11 @@ const DocumentList = () => {
         setSortDir(nextSortDir);
 
         const params = new URLSearchParams(searchParams);
+        if (isAdmin) {
+            params.set('archived', archived);
+        } else {
+            params.delete('archived');
+        }
         params.set('sort_by', nextSortBy);
         params.set('sort_dir', nextSortDir);
         params.set('page', '1');
@@ -109,13 +122,20 @@ const DocumentList = () => {
         setDepartmentId('');
         setUploadedFrom('');
         setUploadedTo('');
+        setArchived('no');
         setSortBy(DEFAULT_SORT_BY);
         setSortDir(DEFAULT_SORT_DIR);
-        setSearchParams({
+        const nextParams = {
             sort_by: DEFAULT_SORT_BY,
             sort_dir: DEFAULT_SORT_DIR,
             page: '1',
-        });
+        };
+
+        if (isAdmin) {
+            nextParams.archived = 'no';
+        }
+
+        setSearchParams(nextParams);
     };
 
     const formatFileSize = (bytes) => {
@@ -130,6 +150,18 @@ const DocumentList = () => {
             month: 'short',
             day: 'numeric',
         });
+    };
+
+    const isExpiredDate = (dateString) => {
+        if (!dateString) return false;
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        const value = new Date(dateString);
+        value.setHours(0, 0, 0, 0);
+
+        return value < today;
     };
 
     return (
@@ -191,7 +223,10 @@ const DocumentList = () => {
 
             {/* Filters */}
             <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-6">
-                <form onSubmit={handleSearch} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
+                <form
+                    onSubmit={handleSearch}
+                    className={`grid grid-cols-1 sm:grid-cols-2 ${isAdmin ? 'lg:grid-cols-7' : 'lg:grid-cols-6'} gap-4`}
+                >
                     <div>
                         <input
                             type="text"
@@ -248,6 +283,22 @@ const DocumentList = () => {
                         />
                         <p className="text-xs text-gray-400 mt-1">Upload Date To</p>
                     </div>
+
+                    {isAdmin && (
+                        <div>
+                            <select
+                                value={archived}
+                                onChange={(e) => setArchived(e.target.value)}
+                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                            >
+                                <option value="no">Active Only</option>
+                                <option value="yes">Archived Only</option>
+                                <option value="all">All (Active + Archived)</option>
+                            </select>
+                            <p className="text-xs text-gray-400 mt-1">Document Status</p>
+                        </div>
+                    )}
+
                     <div className="flex space-x-2">
                         <button
                             type="submit"
@@ -301,6 +352,29 @@ const DocumentList = () => {
                                                 <div>
                                                     <p className="font-medium text-gray-900">{doc.title}</p>
                                                     <p className="text-sm text-gray-500 hidden sm:block">{doc.uploader?.name}</p>
+                                                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                                                        {doc.is_archived ? (
+                                                            <span className="inline-flex px-2 py-0.5 text-xs font-medium bg-red-100 text-red-700 rounded-full">
+                                                                Archived
+                                                            </span>
+                                                        ) : (
+                                                            <span className="inline-flex px-2 py-0.5 text-xs font-medium bg-green-100 text-green-700 rounded-full">
+                                                                Active
+                                                            </span>
+                                                        )}
+
+                                                        {doc.expires_at && (
+                                                            <span
+                                                                className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${
+                                                                    isExpiredDate(doc.expires_at)
+                                                                        ? 'bg-amber-100 text-amber-700'
+                                                                        : 'bg-gray-100 text-gray-700'
+                                                                }`}
+                                                            >
+                                                                Expires: {formatDate(doc.expires_at)}
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 </div>
                                             </div>
                                         </td>

@@ -59,6 +59,7 @@ const DocumentUpload = () => {
         category_id: '',
         department_id: user?.department_id || '',
         access_level: 'public',
+        expires_at: '',
     });
 
     useEffect(() => {
@@ -218,6 +219,10 @@ const DocumentUpload = () => {
             }
 
             payload.append('access_level', formData.access_level);
+
+            if (formData.expires_at) {
+                payload.append('expires_at', formData.expires_at);
+            }
 
             selectedFiles.forEach((entry) => {
                 payload.append('files[]', entry.file);
@@ -454,6 +459,22 @@ const DocumentUpload = () => {
                         </select>
                         {fieldErrors.access_level && (
                             <p className="mt-1 text-sm text-red-600">{fieldErrors.access_level[0]}</p>
+                        )}
+                    </div>
+
+                    <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Expiry Date</label>
+                        <input
+                            type="date"
+                            name="expires_at"
+                            value={formData.expires_at}
+                            onChange={handleChange}
+                            min={new Date().toISOString().split('T')[0]}
+                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                        />
+                        <p className="text-xs text-gray-400 mt-1">Optional. Document will be auto-archived after this date.</p>
+                        {fieldErrors.expires_at && (
+                            <p className="mt-1 text-sm text-red-600">{fieldErrors.expires_at[0]}</p>
                         )}
                     </div>
 
