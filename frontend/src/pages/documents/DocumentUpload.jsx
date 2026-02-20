@@ -260,6 +260,11 @@ const DocumentUpload = () => {
                 <div className="mb-6">
                     <h1 className="text-2xl font-bold text-gray-900">Upload Document</h1>
                     <p className="text-gray-500">Add new document(s) to the portal — up to {MAX_FILES_PER_BATCH} files per batch</p>
+                    {!isAdmin && (
+                        <p className="mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 inline-flex">
+                            Your upload will be pending approval before it is published to employees.
+                        </p>
+                    )}
                 </div>
 
                 {/* Success Message */}
