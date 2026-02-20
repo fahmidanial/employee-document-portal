@@ -16,6 +16,7 @@ class DocumentIndexRequest extends FormRequest
         return [
             'category_id' => ['nullable', 'integer', 'exists:document_categories,id'],
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'approval_status' => ['nullable', 'string', 'in:all,pending,approved,rejected'],
             'search' => ['nullable', 'string', 'max:255'],
             'uploaded_from' => ['nullable', 'date_format:Y-m-d'],
             'uploaded_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:uploaded_from'],
@@ -36,6 +37,9 @@ class DocumentIndexRequest extends FormRequest
 
             'department_id.integer' => 'Department must be a valid numeric ID.',
             'department_id.exists' => 'Selected department was not found. Please choose a valid department.',
+
+            'approval_status.string' => 'Approval status filter must be a valid text value.',
+            'approval_status.in' => 'Approval status must be one of: all, pending, approved, or rejected.',
 
             'search.string' => 'Search keyword must be a valid text value.',
             'search.max' => 'Search keyword must not be longer than 255 characters.',
@@ -68,6 +72,12 @@ class DocumentIndexRequest extends FormRequest
         if ($this->has('search') && is_string($this->input('search'))) {
             $this->merge([
                 'search' => trim($this->input('search')),
+            ]);
+        }
+
+        if ($this->has('approval_status') && is_string($this->input('approval_status'))) {
+            $this->merge([
+                'approval_status' => strtolower(trim($this->input('approval_status'))),
             ]);
         }
 

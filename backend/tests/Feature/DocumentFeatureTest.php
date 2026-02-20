@@ -63,7 +63,8 @@ class DocumentFeatureTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('title', 'Team Policy')
             ->assertJsonPath('uploaded_by', $manager->id)
-            ->assertJsonPath('department_id', $this->departmentA->id);
+            ->assertJsonPath('department_id', $this->departmentA->id)
+            ->assertJsonPath('approval_status', Document::APPROVAL_PENDING);
 
         $document = Document::where('title', 'Team Policy')->firstOrFail();
 
@@ -72,6 +73,7 @@ class DocumentFeatureTest extends TestCase
             'uploaded_by' => $manager->id,
             'department_id' => $this->departmentA->id,
             'access_level' => 'public',
+            'approval_status' => Document::APPROVAL_PENDING,
         ]);
 
         $this->assertDatabaseHas('document_activities', [
@@ -80,7 +82,49 @@ class DocumentFeatureTest extends TestCase
             'action' => 'uploaded',
         ]);
 
+        $this->assertDatabaseHas('document_activities', [
+            'document_id' => $document->id,
+            'user_id' => $manager->id,
+            'action' => 'submitted_for_approval',
+        ]);
+
         $this->assertTrue(Storage::disk('local')->exists($document->file_path));
+    }
+
+    public function test_admin_upload_is_auto_approved(): void
+    {
+        Storage::fake('local');
+
+        $admin = $this->createUser('admin');
+        Sanctum::actingAs($admin);
+
+        $response = $this->post('/api/v1/documents', [
+            'title' => 'Published Policy',
+            'description' => 'Immediate publish by admin',
+            'category_id' => $this->categoryA->id,
+            'department_id' => $this->departmentA->id,
+            'access_level' => 'public',
+            'file' => UploadedFile::fake()->create('published-policy.pdf', 256, 'application/pdf'),
+        ], [
+            'Accept' => 'application/json',
+        ]);
+
+        $response
+            ->assertCreated()
+            ->assertJsonPath('approval_status', Document::APPROVAL_APPROVED);
+
+        $document = Document::where('title', 'Published Policy')->firstOrFail();
+
+        $this->assertDatabaseHas('documents', [
+            'id' => $document->id,
+            'approval_status' => Document::APPROVAL_APPROVED,
+            'approved_by' => $admin->id,
+        ]);
+
+        $this->assertDatabaseMissing('document_activities', [
+            'document_id' => $document->id,
+            'action' => 'submitted_for_approval',
+        ]);
     }
 
     public function test_uploaded_document_has_initial_version_record(): void
@@ -163,12 +207,153 @@ class DocumentFeatureTest extends TestCase
         foreach ($documents as $document) {
             $this->assertTrue(Storage::disk('local')->exists($document->file_path));
 
+            $this->assertSame(Document::APPROVAL_PENDING, $document->approval_status);
+
             $this->assertDatabaseHas('document_activities', [
                 'document_id' => $document->id,
                 'user_id' => $manager->id,
                 'action' => 'uploaded',
             ]);
+
+            $this->assertDatabaseHas('document_activities', [
+                'document_id' => $document->id,
+                'user_id' => $manager->id,
+                'action' => 'submitted_for_approval',
+            ]);
         }
+    }
+
+    public function test_admin_can_approve_pending_document(): void
+    {
+        $admin = $this->createUser('admin');
+
+        $document = $this->createDocument([
+            'approval_status' => Document::APPROVAL_PENDING,
+            'approved_by' => null,
+            'approved_at' => null,
+            'rejected_by' => null,
+            'rejected_at' => null,
+            'rejection_reason' => null,
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->patchJson('/api/v1/documents/' . $document->id . '/approve');
+
+        $response
+            ->assertOk()
+            ->assertJsonPath('message', 'Document approved successfully.')
+            ->assertJsonPath('document.approval_status', Document::APPROVAL_APPROVED);
+
+        $this->assertDatabaseHas('documents', [
+            'id' => $document->id,
+            'approval_status' => Document::APPROVAL_APPROVED,
+            'approved_by' => $admin->id,
+            'rejected_by' => null,
+        ]);
+
+        $this->assertDatabaseHas('document_activities', [
+            'document_id' => $document->id,
+            'user_id' => $admin->id,
+            'action' => 'approved',
+        ]);
+    }
+
+    public function test_admin_can_reject_document_with_reason(): void
+    {
+        $admin = $this->createUser('admin');
+
+        $document = $this->createDocument([
+            'approval_status' => Document::APPROVAL_PENDING,
+            'approved_by' => null,
+            'approved_at' => null,
+            'rejected_by' => null,
+            'rejected_at' => null,
+            'rejection_reason' => null,
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->patchJson('/api/v1/documents/' . $document->id . '/reject', [
+            'reason' => 'Missing supporting attachment.',
+        ]);
+
+        $response
+            ->assertOk()
+            ->assertJsonPath('message', 'Document rejected successfully.')
+            ->assertJsonPath('document.approval_status', Document::APPROVAL_REJECTED)
+            ->assertJsonPath('document.rejection_reason', 'Missing supporting attachment.');
+
+        $this->assertDatabaseHas('documents', [
+            'id' => $document->id,
+            'approval_status' => Document::APPROVAL_REJECTED,
+            'rejected_by' => $admin->id,
+            'rejection_reason' => 'Missing supporting attachment.',
+        ]);
+
+        $this->assertDatabaseHas('document_activities', [
+            'document_id' => $document->id,
+            'user_id' => $admin->id,
+            'action' => 'rejected',
+        ]);
+    }
+
+    public function test_manager_cannot_approve_document(): void
+    {
+        $manager = $this->createUser('manager', $this->departmentA->id);
+
+        $document = $this->createDocument([
+            'approval_status' => Document::APPROVAL_PENDING,
+            'uploaded_by' => $manager->id,
+            'department_id' => $this->departmentA->id,
+        ]);
+
+        Sanctum::actingAs($manager);
+
+        $response = $this->patchJson('/api/v1/documents/' . $document->id . '/approve');
+
+        $response
+            ->assertForbidden()
+            ->assertJsonPath('message', 'You do not have permission to perform this action.');
+    }
+
+    public function test_document_index_supports_approval_status_filter(): void
+    {
+        $admin = $this->createUser('admin');
+
+        $approved = $this->createDocument([
+            'title' => 'Approved Doc',
+            'approval_status' => Document::APPROVAL_APPROVED,
+        ]);
+
+        $pending = $this->createDocument([
+            'title' => 'Pending Doc',
+            'approval_status' => Document::APPROVAL_PENDING,
+            'approved_by' => null,
+            'approved_at' => null,
+        ]);
+
+        $rejected = $this->createDocument([
+            'title' => 'Rejected Doc',
+            'approval_status' => Document::APPROVAL_REJECTED,
+            'rejected_by' => $admin->id,
+            'rejected_at' => now(),
+            'rejection_reason' => 'Incorrect template',
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        $pendingResponse = $this->getJson('/api/v1/documents?approval_status=pending&per_page=all');
+        $pendingResponse->assertOk()->assertJsonCount(1);
+        $this->assertSame([$pending->id], collect($pendingResponse->json())->pluck('id')->all());
+
+        $approvedResponse = $this->getJson('/api/v1/documents?approval_status=approved&per_page=all');
+        $approvedResponse->assertOk()->assertJsonCount(1);
+        $this->assertSame([$approved->id], collect($approvedResponse->json())->pluck('id')->all());
+
+        $rejectedResponse = $this->getJson('/api/v1/documents?approval_status=rejected&per_page=all');
+        $rejectedResponse->assertOk()->assertJsonCount(1);
+        $this->assertSame([$rejected->id], collect($rejectedResponse->json())->pluck('id')->all());
     }
 
     public function test_employee_cannot_bulk_upload_documents(): void
