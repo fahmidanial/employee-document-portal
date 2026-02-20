@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\StoreBulkDocumentRequest;
 use App\Http\Requests\Api\V1\DocumentIndexRequest;
+use App\Http\Requests\Api\V1\RejectDocumentRequest;
 use App\Http\Requests\Api\V1\StoreDocumentRequest;
 use App\Http\Requests\Api\V1\StoreDocumentVersionRequest;
 use App\Http\Requests\Api\V1\UpdateDocumentRequest;
 use App\Models\Document;
 use App\Models\DocumentActivity;
 use App\Models\DocumentVersion;
+use App\Models\User;
 use App\Services\PdfTextExtractor;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -52,6 +54,10 @@ class DocumentController extends Controller
 
         if (array_key_exists('department_id', $validated)) {
             $query->where('department_id', $validated['department_id']);
+        }
+
+        if (array_key_exists('approval_status', $validated) && $validated['approval_status'] !== 'all') {
+            $query->where('approval_status', $validated['approval_status']);
         }
 
         if (array_key_exists('search', $validated)) {
@@ -100,7 +106,14 @@ class DocumentController extends Controller
 
         if ($perPage === 'all') {
             return response()->json(
-                $query->with(['category', 'department', 'uploader', 'latestVersion'])->get(),
+                $query->with([
+                    'category',
+                    'department',
+                    'uploader',
+                    'latestVersion',
+                    'approvedBy:id,name,email',
+                    'rejectedBy:id,name,email',
+                ])->get(),
                 200
             );
         }
@@ -108,7 +121,14 @@ class DocumentController extends Controller
         $perPageValue = min(max((int) $perPage, 1), 100);
 
         return response()->json(
-            $query->with(['category', 'department', 'uploader', 'latestVersion'])->paginate($perPageValue),
+            $query->with([
+                'category',
+                'department',
+                'uploader',
+                'latestVersion',
+                'approvedBy:id,name,email',
+                'rejectedBy:id,name,email',
+            ])->paginate($perPageValue),
             200
         );
     }
@@ -131,7 +151,7 @@ class DocumentController extends Controller
         $filePath = $file->store('documents', 'local');
         $pdfIndexPayload = $this->extractPdfIndexPayload($file, $filePath);
 
-        $document = Document::create([
+        $document = Document::create(array_merge([
             'title' => $validated['title'],
             'description' => $validated['description'] ?? '',
             'pdf_text_content' => $pdfIndexPayload['pdf_text_content'],
@@ -148,14 +168,29 @@ class DocumentController extends Controller
             'file_path' => $filePath,
             'file_type' => $file->getClientOriginalExtension(),
             'file_size' => $file->getSize(),
-        ]);
+        ], $this->resolveInitialApprovalAttributes($request->user())));
 
         $this->logActivity($request, $document, 'uploaded', [
             'title' => $document->title,
             'file_name' => $document->file_name,
+            'approval_status' => $document->approval_status,
         ]);
 
-        return response()->json($document->load(['category', 'department', 'uploader', 'latestVersion']), 201);
+        if ($document->isPendingApproval()) {
+            $this->logActivity($request, $document, 'submitted_for_approval', [
+                'title' => $document->title,
+                'file_name' => $document->file_name,
+            ]);
+        }
+
+        return response()->json($document->load([
+            'category',
+            'department',
+            'uploader',
+            'latestVersion',
+            'approvedBy:id,name,email',
+            'rejectedBy:id,name,email',
+        ]), 201);
     }
 
     public function bulkStore(StoreBulkDocumentRequest $request)
@@ -170,12 +205,14 @@ class DocumentController extends Controller
             $deptId = $validated['department_id'];
         }
 
+        $initialApprovalAttributes = $this->resolveInitialApprovalAttributes($request->user());
+
         /** @var UploadedFile[] $files */
         $files = $request->file('files', []);
         $storedPaths = [];
 
         try {
-            $createdDocuments = DB::transaction(function () use ($request, $validated, $deptId, $files, &$storedPaths) {
+            $createdDocuments = DB::transaction(function () use ($request, $validated, $deptId, $files, $initialApprovalAttributes, &$storedPaths) {
                 $created = [];
 
                 foreach ($files as $file) {
@@ -183,7 +220,7 @@ class DocumentController extends Controller
                     $storedPaths[] = $filePath;
                     $pdfIndexPayload = $this->extractPdfIndexPayload($file, $filePath);
 
-                    $document = Document::create([
+                    $document = Document::create(array_merge([
                         'title' => $validated['title'],
                         'description' => $validated['description'] ?? '',
                         'pdf_text_content' => $pdfIndexPayload['pdf_text_content'],
@@ -200,17 +237,32 @@ class DocumentController extends Controller
                         'file_path' => $filePath,
                         'file_type' => $file->getClientOriginalExtension(),
                         'file_size' => $file->getSize(),
-                    ]);
+                    ], $initialApprovalAttributes));
 
                     $this->logActivity($request, $document, 'uploaded', [
                         'title' => $document->title,
                         'file_name' => $document->file_name,
+                        'approval_status' => $document->approval_status,
                     ]);
+
+                    if ($document->isPendingApproval()) {
+                        $this->logActivity($request, $document, 'submitted_for_approval', [
+                            'title' => $document->title,
+                            'file_name' => $document->file_name,
+                        ]);
+                    }
 
                     $created[] = $document;
                 }
 
-                return collect($created)->map(fn(Document $doc) => $doc->load(['category', 'department', 'uploader', 'latestVersion']))->all();
+                return collect($created)->map(fn(Document $doc) => $doc->load([
+                    'category',
+                    'department',
+                    'uploader',
+                    'latestVersion',
+                    'approvedBy:id,name,email',
+                    'rejectedBy:id,name,email',
+                ]))->all();
             });
         } catch (\Throwable $exception) {
             foreach ($storedPaths as $path) {
@@ -247,6 +299,8 @@ class DocumentController extends Controller
                 'department',
                 'uploader',
                 'latestVersion',
+                'approvedBy:id,name,email',
+                'rejectedBy:id,name,email',
                 'versions' => fn($query) => $query->with('uploader'),
             ]),
             200
@@ -255,26 +309,131 @@ class DocumentController extends Controller
 
     public function update(UpdateDocumentRequest $request, Document $document)
     {
+        $this->archiveDocumentIfExpired($document);
+
+        if ($document->is_archived) {
+            return response()->json(['message' => 'Archived documents cannot be modified.'], 422);
+        }
+
         Gate::authorize('update', $document);
 
         $validated = $request->validated();
 
-        if (array_key_exists('expires_at', $validated) && $document->is_archived) {
-            $validated['is_archived'] = false;
-            $validated['archived_at'] = null;
-            $validated['archived_reason'] = null;
-        }
-
         $changedFields = array_keys($validated);
 
+        $approvalStatusBeforeUpdate = $document->approval_status;
+
         $document->update($validated);
+
+        $this->applyApprovalStatusAfterContentChange($document, $request->user());
+        $document->save();
 
         $this->logActivity($request, $document, 'updated', [
             'title' => $document->title,
             'changed_fields' => $changedFields,
+            'approval_status' => $document->approval_status,
         ]);
 
-        return response()->json($document->fresh(['category', 'department', 'uploader', 'latestVersion']), 200);
+        if ($approvalStatusBeforeUpdate !== $document->approval_status && $document->isPendingApproval()) {
+            $this->logActivity($request, $document, 'submitted_for_approval', [
+                'title' => $document->title,
+                'source' => 'metadata_update',
+            ]);
+        }
+
+        return response()->json($document->fresh([
+            'category',
+            'department',
+            'uploader',
+            'latestVersion',
+            'approvedBy:id,name,email',
+            'rejectedBy:id,name,email',
+        ]), 200);
+    }
+
+    public function approve(Request $request, Document $document)
+    {
+        $this->archiveDocumentIfExpired($document);
+
+        if ($document->is_archived) {
+            return response()->json(['message' => 'Archived documents cannot be approved.'], 422);
+        }
+
+        Gate::authorize('approve', $document);
+
+        if ($document->isApproved()) {
+            return response()->json(['message' => 'This document is already approved.'], 422);
+        }
+
+        $document->forceFill([
+            'approval_status' => Document::APPROVAL_APPROVED,
+            'approved_by' => $request->user()?->id,
+            'approved_at' => now(),
+            'rejected_by' => null,
+            'rejected_at' => null,
+            'rejection_reason' => null,
+        ])->save();
+
+        $this->logActivity($request, $document, 'approved', [
+            'title' => $document->title,
+            'approved_by' => $request->user()?->id,
+        ]);
+
+        return response()->json([
+            'message' => 'Document approved successfully.',
+            'document' => $document->fresh([
+                'category',
+                'department',
+                'uploader',
+                'latestVersion',
+                'approvedBy:id,name,email',
+                'rejectedBy:id,name,email',
+            ]),
+        ], 200);
+    }
+
+    public function reject(RejectDocumentRequest $request, Document $document)
+    {
+        $this->archiveDocumentIfExpired($document);
+
+        if ($document->is_archived) {
+            return response()->json(['message' => 'Archived documents cannot be rejected.'], 422);
+        }
+
+        Gate::authorize('reject', $document);
+
+        if ($document->isRejected()) {
+            return response()->json(['message' => 'This document is already rejected.'], 422);
+        }
+
+        $validated = $request->validated();
+
+        $document->forceFill([
+            'approval_status' => Document::APPROVAL_REJECTED,
+            'approved_by' => null,
+            'approved_at' => null,
+            'rejected_by' => $request->user()?->id,
+            'rejected_at' => now(),
+            'rejection_reason' => $validated['reason'],
+        ])->save();
+
+        $this->logActivity($request, $document, 'rejected', [
+            'title' => $document->title,
+            'rejected_by' => $request->user()?->id,
+            'reason' => $validated['reason'],
+        ]);
+
+        return response()->json([
+            'message' => 'Document rejected successfully.',
+            'document' => $document->fresh([
+                'category',
+                'department',
+                'uploader',
+                'latestVersion',
+                'approvedBy:id,name,email',
+                'rejectedBy:id,name,email',
+            ]),
+        ], 200);
     }
 
     public function destroy(Request $request, Document $document)
@@ -416,6 +575,8 @@ class DocumentController extends Controller
 
         Gate::authorize('update', $document);
 
+        $approvalStatusBeforeUpdate = $document->approval_status;
+
         $validated = $request->validated();
         $file = $request->file('file');
         $filePath = $file->store('documents', 'local');
@@ -451,7 +612,11 @@ class DocumentController extends Controller
                     'file_size' => $version->file_size,
                     'pdf_text_content' => $version->pdf_text_content,
                     'pdf_text_extracted_at' => $version->pdf_text_extracted_at,
-                ])->save();
+                ]);
+
+                $this->applyApprovalStatusAfterContentChange($lockedDocument, $request->user());
+
+                $lockedDocument->save();
 
                 return $version;
             });
@@ -468,7 +633,18 @@ class DocumentController extends Controller
             'version_number' => $version->version_number,
             'file_name' => $version->file_name,
             'change_notes' => $version->change_notes,
+            'approval_status' => $document->fresh()->approval_status,
         ]);
+
+        $updatedDocument = $document->fresh();
+
+        if ($approvalStatusBeforeUpdate !== $updatedDocument?->approval_status && $updatedDocument?->isPendingApproval()) {
+            $this->logActivity($request, $document, 'submitted_for_approval', [
+                'title' => $document->title,
+                'source' => 'version_upload',
+                'version_number' => $version->version_number,
+            ]);
+        }
 
         return response()->json([
             'message' => 'Document version uploaded successfully.',
@@ -477,6 +653,8 @@ class DocumentController extends Controller
                 'department',
                 'uploader',
                 'latestVersion',
+                'approvedBy:id,name,email',
+                'rejectedBy:id,name,email',
                 'versions' => fn($query) => $query->with('uploader'),
             ]),
             'version' => $version->fresh('uploader'),
@@ -534,6 +712,8 @@ class DocumentController extends Controller
                 'department',
                 'uploader',
                 'latestVersion',
+                'approvedBy:id,name,email',
+                'rejectedBy:id,name,email',
                 'versions' => fn($query) => $query->with('uploader'),
             ]),
         ], 200);
@@ -600,6 +780,54 @@ class DocumentController extends Controller
         $this->logActivity($request, $document, 'viewed', [
             'title' => $document->title,
             'file_name' => $document->file_name,
+        ]);
+    }
+
+    private function resolveInitialApprovalAttributes(?User $actor): array
+    {
+        if ($actor?->isAdmin()) {
+            return [
+                'approval_status' => Document::APPROVAL_APPROVED,
+                'approved_by' => $actor->id,
+                'approved_at' => now(),
+                'rejected_by' => null,
+                'rejected_at' => null,
+                'rejection_reason' => null,
+            ];
+        }
+
+        return [
+            'approval_status' => Document::APPROVAL_PENDING,
+            'approved_by' => null,
+            'approved_at' => null,
+            'rejected_by' => null,
+            'rejected_at' => null,
+            'rejection_reason' => null,
+        ];
+    }
+
+    private function applyApprovalStatusAfterContentChange(Document $document, ?User $actor): void
+    {
+        if ($actor?->isAdmin()) {
+            $document->forceFill([
+                'approval_status' => Document::APPROVAL_APPROVED,
+                'approved_by' => $actor->id,
+                'approved_at' => now(),
+                'rejected_by' => null,
+                'rejected_at' => null,
+                'rejection_reason' => null,
+            ]);
+
+            return;
+        }
+
+        $document->forceFill([
+            'approval_status' => Document::APPROVAL_PENDING,
+            'approved_by' => null,
+            'approved_at' => null,
+            'rejected_by' => null,
+            'rejected_at' => null,
+            'rejection_reason' => null,
         ]);
     }
 

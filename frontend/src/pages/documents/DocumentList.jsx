@@ -11,6 +11,7 @@ const PAGE_SIZE = 20;
 const DocumentList = () => {
     const { isAdmin, isManager } = useAuth();
     const [searchParams, setSearchParams] = useSearchParams();
+    const canFilterApproval = isAdmin || isManager;
 
     const [documents, setDocuments] = useState([]);
     const [departments, setDepartments] = useState([]);
@@ -22,6 +23,10 @@ const DocumentList = () => {
     const [search, setSearch] = useState(searchParams.get('search') || '');
     const [categoryId, setCategoryId] = useState(searchParams.get('category_id') || '');
     const [departmentId, setDepartmentId] = useState(searchParams.get('department_id') || '');
+    const [approvalStatus, setApprovalStatus] = useState(() => {
+        const value = (searchParams.get('approval_status') || 'all').toLowerCase();
+        return ['all', 'pending', 'approved', 'rejected'].includes(value) ? value : 'all';
+    });
     const [uploadedFrom, setUploadedFrom] = useState(searchParams.get('uploaded_from') || '');
     const [uploadedTo, setUploadedTo] = useState(searchParams.get('uploaded_to') || '');
     const [archived, setArchived] = useState(() => {
@@ -37,6 +42,7 @@ const DocumentList = () => {
         if (search) params.append('search', search);
         if (categoryId) params.append('category_id', categoryId);
         if (departmentId) params.append('department_id', departmentId);
+        if (canFilterApproval) params.append('approval_status', approvalStatus);
         if (uploadedFrom) params.append('uploaded_from', uploadedFrom);
         if (uploadedTo) params.append('uploaded_to', uploadedTo);
         if (isAdmin) params.append('archived', archived);
@@ -45,7 +51,7 @@ const DocumentList = () => {
         params.append('page', page.toString());
         params.append('per_page', PAGE_SIZE.toString());
         return params.toString();
-    }, [search, categoryId, departmentId, uploadedFrom, uploadedTo, archived, sortBy, sortDir, page, isAdmin]);
+    }, [search, categoryId, departmentId, approvalStatus, uploadedFrom, uploadedTo, archived, sortBy, sortDir, page, isAdmin, canFilterApproval]);
 
     useEffect(() => {
         const fetchMasterData = async () => {
@@ -89,6 +95,9 @@ const DocumentList = () => {
         if (search) params.set('search', search);
         if (categoryId) params.set('category_id', categoryId);
         if (departmentId) params.set('department_id', departmentId);
+        if (canFilterApproval) {
+            params.set('approval_status', approvalStatus);
+        }
         if (uploadedFrom) params.set('uploaded_from', uploadedFrom);
         if (uploadedTo) params.set('uploaded_to', uploadedTo);
         if (isAdmin) {
@@ -110,6 +119,13 @@ const DocumentList = () => {
         } else {
             params.delete('archived');
         }
+
+        if (canFilterApproval) {
+            params.set('approval_status', approvalStatus);
+        } else {
+            params.delete('approval_status');
+        }
+
         params.set('sort_by', nextSortBy);
         params.set('sort_dir', nextSortDir);
         params.set('page', '1');
@@ -120,6 +136,7 @@ const DocumentList = () => {
         setSearch('');
         setCategoryId('');
         setDepartmentId('');
+        setApprovalStatus('all');
         setUploadedFrom('');
         setUploadedTo('');
         setArchived('no');
@@ -135,8 +152,37 @@ const DocumentList = () => {
             nextParams.archived = 'no';
         }
 
+        if (canFilterApproval) {
+            nextParams.approval_status = 'all';
+        }
+
         setSearchParams(nextParams);
     };
+
+    const approvalBadgeClass = (status) => {
+        switch ((status || '').toLowerCase()) {
+            case 'approved':
+                return 'bg-emerald-100 text-emerald-700';
+            case 'rejected':
+                return 'bg-rose-100 text-rose-700';
+            default:
+                return 'bg-amber-100 text-amber-700';
+        }
+    };
+
+    const approvalLabel = (status) => {
+        const normalized = (status || '').toLowerCase();
+
+        if (normalized === 'approved') return 'Approved';
+        if (normalized === 'rejected') return 'Rejected';
+        return 'Pending Approval';
+    };
+
+    const filterGridColumns = isAdmin
+        ? 'lg:grid-cols-8'
+        : canFilterApproval
+            ? 'lg:grid-cols-7'
+            : 'lg:grid-cols-6';
 
     const formatFileSize = (bytes) => {
         if (bytes < 1024) return bytes + ' B';
@@ -225,7 +271,7 @@ const DocumentList = () => {
             <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-6">
                 <form
                     onSubmit={handleSearch}
-                    className={`grid grid-cols-1 sm:grid-cols-2 ${isAdmin ? 'lg:grid-cols-7' : 'lg:grid-cols-6'} gap-4`}
+                    className={`grid grid-cols-1 sm:grid-cols-2 ${filterGridColumns} gap-4`}
                 >
                     <div>
                         <input
@@ -263,6 +309,22 @@ const DocumentList = () => {
                             ))}
                         </select>
                     </div>
+
+                    {canFilterApproval && (
+                        <div>
+                            <select
+                                value={approvalStatus}
+                                onChange={(e) => setApprovalStatus(e.target.value)}
+                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                            >
+                                <option value="all">All Approval States</option>
+                                <option value="pending">Pending</option>
+                                <option value="approved">Approved</option>
+                                <option value="rejected">Rejected</option>
+                            </select>
+                            <p className="text-xs text-gray-400 mt-1">Publishing Approval</p>
+                        </div>
+                    )}
                     <div>
                         <input
                             type="date"
@@ -362,6 +424,12 @@ const DocumentList = () => {
                                                                 Active
                                                             </span>
                                                         )}
+
+                                                        <span
+                                                            className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${approvalBadgeClass(doc.approval_status)}`}
+                                                        >
+                                                            {approvalLabel(doc.approval_status)}
+                                                        </span>
 
                                                         {doc.expires_at && (
                                                             <span

@@ -10,7 +10,7 @@ const VERSION_UPLOAD_ALLOWED_EXTENSIONS = '.pdf,.docx,.xlsx,.jpg,.jpeg,.png';
 const DocumentDetails = () => {
     const { id } = useParams();
     const navigate = useNavigate();
-    const { user, isAdmin } = useAuth();
+    const { user, isAdmin, isManager } = useAuth();
 
     const [document, setDocument] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -30,6 +30,10 @@ const DocumentDetails = () => {
     const [versionDownloadLoadingId, setVersionDownloadLoadingId] = useState(null);
     const [versionPreviewLoadingId, setVersionPreviewLoadingId] = useState(null);
     const [versionDeletingId, setVersionDeletingId] = useState(null);
+    const [approvalActionLoading, setApprovalActionLoading] = useState('');
+    const [showRejectModal, setShowRejectModal] = useState(false);
+    const [rejectionReason, setRejectionReason] = useState('');
+    const [rejectionError, setRejectionError] = useState('');
 
     useEffect(() => {
         const fetchDocument = async () => {
@@ -103,6 +107,11 @@ const DocumentDetails = () => {
     const canEdit = isAdmin || document?.uploaded_by === user?.id;
     const canDelete = isAdmin || document?.uploaded_by === user?.id;
     const canManageVersions = canEdit;
+
+    const approvalStatus = (document?.approval_status || 'pending').toLowerCase();
+    const isPendingApproval = approvalStatus === 'pending';
+    const isRejected = approvalStatus === 'rejected';
+    const canManageApproval = isAdmin && !document?.is_archived;
 
     const latestVersion = document?.latest_version || null;
     const versions = Array.isArray(document?.versions) ? document.versions : [];
@@ -308,6 +317,70 @@ const DocumentDetails = () => {
         }
     };
 
+    const submitApprovalAction = async (action, payload = undefined) => {
+        if (!canManageApproval) {
+            return;
+        }
+
+        setApprovalActionLoading(action);
+
+        try {
+            await api.patch(`/documents/${id}/${action}`, payload);
+
+            const refreshed = await api.get(`/documents/${id}`);
+            setDocument(refreshed.data);
+
+            if (action === 'reject') {
+                setShowRejectModal(false);
+                setRejectionReason('');
+                setRejectionError('');
+            }
+        } catch (actionError) {
+            const message = actionError.response?.data?.message || 'Failed to update approval status.';
+
+            if (action === 'reject') {
+                const validationErrors = actionError.response?.data?.errors || {};
+                const firstError = Object.values(validationErrors).flat()?.[0];
+                setRejectionError(firstError || message);
+            } else {
+                alert(message);
+            }
+        } finally {
+            setApprovalActionLoading('');
+        }
+    };
+
+    const handleApprove = () => {
+        void submitApprovalAction('approve');
+    };
+
+    const openRejectModal = () => {
+        setRejectionReason('');
+        setRejectionError('');
+        setShowRejectModal(true);
+    };
+
+    const closeRejectModal = () => {
+        if (approvalActionLoading === 'reject') {
+            return;
+        }
+
+        setShowRejectModal(false);
+        setRejectionReason('');
+        setRejectionError('');
+    };
+
+    const handleRejectSubmit = (event) => {
+        event.preventDefault();
+
+        if (!rejectionReason.trim()) {
+            setRejectionError('Rejection reason is required.');
+            return;
+        }
+
+        void submitApprovalAction('reject', { reason: rejectionReason.trim() });
+    };
+
     const formatFileSize = (bytes) => {
         if (bytes < 1024) return bytes + ' B';
         if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
@@ -322,6 +395,25 @@ const DocumentDetails = () => {
             hour: '2-digit',
             minute: '2-digit',
         });
+    };
+
+    const approvalBadgeClass = (status) => {
+        switch ((status || '').toLowerCase()) {
+            case 'approved':
+                return 'bg-emerald-100 text-emerald-700 border-emerald-200';
+            case 'rejected':
+                return 'bg-rose-100 text-rose-700 border-rose-200';
+            default:
+                return 'bg-amber-100 text-amber-700 border-amber-200';
+        }
+    };
+
+    const approvalBadgeLabel = (status) => {
+        const normalized = (status || '').toLowerCase();
+
+        if (normalized === 'approved') return 'Approved';
+        if (normalized === 'rejected') return 'Rejected';
+        return 'Pending Approval';
     };
 
     const renderPreview = () => {
@@ -441,6 +533,46 @@ const DocumentDetails = () => {
                     </div>
                 </div>
 
+                <div className="mb-6 flex flex-wrap items-center gap-2">
+                    <span
+                        className={`inline-flex items-center px-3 py-1 text-xs font-medium rounded-full border ${approvalBadgeClass(document.approval_status)}`}
+                    >
+                        {approvalBadgeLabel(document.approval_status)}
+                    </span>
+
+                    {canManageApproval && (
+                        <>
+                            {!document.is_archived && approvalStatus !== 'approved' && (
+                                <button
+                                    type="button"
+                                    onClick={handleApprove}
+                                    disabled={approvalActionLoading === 'approve'}
+                                    className="inline-flex items-center px-3 py-1 text-xs font-medium rounded-full bg-emerald-100 text-emerald-700 hover:bg-emerald-200 disabled:opacity-50"
+                                >
+                                    {approvalActionLoading === 'approve' ? 'Approving...' : '✅ Approve'}
+                                </button>
+                            )}
+
+                            {!document.is_archived && approvalStatus !== 'rejected' && (
+                                <button
+                                    type="button"
+                                    onClick={openRejectModal}
+                                    disabled={approvalActionLoading === 'reject'}
+                                    className="inline-flex items-center px-3 py-1 text-xs font-medium rounded-full bg-rose-100 text-rose-700 hover:bg-rose-200 disabled:opacity-50"
+                                >
+                                    Reject
+                                </button>
+                            )}
+                        </>
+                    )}
+
+                    {(isPendingApproval || isRejected) && isManager && document.uploaded_by === user?.id && (
+                        <span className="inline-flex items-center px-3 py-1 text-xs font-medium rounded-full bg-blue-50 text-blue-700 border border-blue-100">
+                            Waiting for admin approval before publishing
+                        </span>
+                    )}
+                </div>
+
                 {/* Metadata Grid */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-6">
                     <div>
@@ -454,6 +586,30 @@ const DocumentDetails = () => {
                     <div>
                         <p className="text-sm text-gray-500">Access Level</p>
                         <p className="font-medium text-gray-900 capitalize">{document.access_level}</p>
+                    </div>
+                    <div>
+                        <p className="text-sm text-gray-500">Approval Status</p>
+                        <p className="font-medium text-gray-900">{approvalBadgeLabel(document.approval_status)}</p>
+                    </div>
+                    <div>
+                        <p className="text-sm text-gray-500">Approved By</p>
+                        <p className="font-medium text-gray-900">{document.approved_by?.name || '—'}</p>
+                    </div>
+                    <div>
+                        <p className="text-sm text-gray-500">Approved At</p>
+                        <p className="font-medium text-gray-900">{document.approved_at ? formatDate(document.approved_at) : '—'}</p>
+                    </div>
+                    <div>
+                        <p className="text-sm text-gray-500">Rejected By</p>
+                        <p className="font-medium text-gray-900">{document.rejected_by?.name || '—'}</p>
+                    </div>
+                    <div>
+                        <p className="text-sm text-gray-500">Rejected At</p>
+                        <p className="font-medium text-gray-900">{document.rejected_at ? formatDate(document.rejected_at) : '—'}</p>
+                    </div>
+                    <div className="sm:col-span-2 lg:col-span-4">
+                        <p className="text-sm text-gray-500">Rejection Reason</p>
+                        <p className="font-medium text-gray-900 whitespace-pre-line">{document.rejection_reason || '—'}</p>
                     </div>
                     <div>
                         <p className="text-sm text-gray-500">File Type</p>
@@ -645,6 +801,55 @@ const DocumentDetails = () => {
                                     className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
                                 >
                                     {versionUploading ? 'Uploading...' : 'Upload Version'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {showRejectModal && (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                    <div className="bg-white rounded-xl p-6 max-w-lg w-full mx-4">
+                        <h3 className="text-lg font-bold text-gray-900 mb-2">Reject Document</h3>
+                        <p className="text-sm text-gray-500 mb-4">
+                            Provide a reason so the uploader can fix and resubmit this document.
+                        </p>
+
+                        <form onSubmit={handleRejectSubmit} className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Reason *</label>
+                                <textarea
+                                    rows={4}
+                                    value={rejectionReason}
+                                    onChange={(event) => setRejectionReason(event.target.value)}
+                                    placeholder="Explain why this document is rejected"
+                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+                                    required
+                                />
+                            </div>
+
+                            {rejectionError && (
+                                <div className="p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700">
+                                    {rejectionError}
+                                </div>
+                            )}
+
+                            <div className="flex justify-end gap-3">
+                                <button
+                                    type="button"
+                                    onClick={closeRejectModal}
+                                    disabled={approvalActionLoading === 'reject'}
+                                    className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={approvalActionLoading === 'reject'}
+                                    className="px-4 py-2 bg-rose-600 text-white rounded-lg hover:bg-rose-700 disabled:opacity-50"
+                                >
+                                    {approvalActionLoading === 'reject' ? 'Rejecting...' : 'Reject Document'}
                                 </button>
                             </div>
                         </form>

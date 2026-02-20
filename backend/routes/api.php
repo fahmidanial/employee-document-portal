@@ -29,6 +29,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/dashboard/activities', [DashboardController::class, 'activities']);
 
         Route::post('documents/bulk', [DocumentController::class, 'bulkStore']);
+        Route::patch('documents/{document}/approve', [DocumentController::class, 'approve']);
+        Route::patch('documents/{document}/reject', [DocumentController::class, 'reject']);
         Route::post('documents/{document}/versions', [DocumentController::class, 'storeVersion']);
         Route::get('documents/{document}/versions/{version}/preview', [DocumentController::class, 'previewVersion']);
         Route::get('documents/{document}/versions/{version}/download', [DocumentController::class, 'downloadVersion']);

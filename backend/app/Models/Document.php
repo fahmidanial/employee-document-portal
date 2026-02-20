@@ -13,6 +13,10 @@ class Document extends Model
 {
     use HasFactory;
 
+    public const APPROVAL_PENDING = 'pending';
+    public const APPROVAL_APPROVED = 'approved';
+    public const APPROVAL_REJECTED = 'rejected';
+
     protected static function booted(): void
     {
         static::created(function (Document $document): void {
@@ -49,6 +53,12 @@ class Document extends Model
         'department_id',
         'uploaded_by',
         'access_level',
+        'approval_status',
+        'approved_by',
+        'approved_at',
+        'rejected_by',
+        'rejected_at',
+        'rejection_reason',
         'expires_at',
         'is_archived',
         'archived_at',
@@ -58,6 +68,8 @@ class Document extends Model
 
     protected $casts = [
         'pdf_text_extracted_at' => 'datetime',
+        'approved_at' => 'datetime',
+        'rejected_at' => 'datetime',
         'expires_at' => 'date',
         'is_archived' => 'boolean',
         'archived_at' => 'datetime',
@@ -76,13 +88,23 @@ class Document extends Model
         if ($user->isManager()) {
             return $query->where(function (Builder $documentQuery) use ($user): void {
                 $documentQuery
-                    ->where('access_level', 'public')
-                    ->orWhere('department_id', $user->department_id);
+                    ->where('uploaded_by', $user->id)
+                    ->orWhere(function (Builder $publishedScope) use ($user): void {
+                        $publishedScope
+                            ->where('approval_status', self::APPROVAL_APPROVED)
+                            ->where(function (Builder $accessScope) use ($user): void {
+                                $accessScope
+                                    ->where('access_level', 'public')
+                                    ->orWhere('department_id', $user->department_id);
+                            });
+                    });
             });
         }
 
         if ($user->isEmployee()) {
-            return $query->where('access_level', 'public');
+            return $query
+                ->where('approval_status', self::APPROVAL_APPROVED)
+                ->where('access_level', 'public');
         }
 
         return $query->whereRaw('1 = 0');
@@ -120,6 +142,16 @@ class Document extends Model
         return $this->belongsTo(User::class, 'uploaded_by');
     }
 
+    public function approvedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    public function rejectedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'rejected_by');
+    }
+
     public function activities(): HasMany
     {
         return $this->hasMany(DocumentActivity::class);
@@ -133,5 +165,25 @@ class Document extends Model
     public function latestVersion(): HasOne
     {
         return $this->hasOne(DocumentVersion::class)->latestOfMany('version_number');
+    }
+
+    public function isPendingApproval(): bool
+    {
+        return $this->approval_status === self::APPROVAL_PENDING;
+    }
+
+    public function isApproved(): bool
+    {
+        return $this->approval_status === self::APPROVAL_APPROVED;
+    }
+
+    public function isRejected(): bool
+    {
+        return $this->approval_status === self::APPROVAL_REJECTED;
+    }
+
+    public function isArchived(): bool
+    {
+        return (bool) $this->is_archived;
     }
 }

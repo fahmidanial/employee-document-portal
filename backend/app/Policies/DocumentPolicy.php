@@ -18,6 +18,14 @@ class DocumentPolicy
             return true;
         }
 
+        if ($document->uploaded_by === $user->id) {
+            return true;
+        }
+
+        if (!$document->isApproved()) {
+            return false;
+        }
+
         if ($user->isManager()) {
             return $document->access_level === 'public' ||
                 $document->department_id === $user->department_id;
@@ -59,5 +67,31 @@ class DocumentPolicy
         }
 
         return false;
+    }
+
+    public function approve(User $user, Document $document): bool
+    {
+        if (!$user->isAdmin()) {
+            return false;
+        }
+
+        if ($document->isArchived()) {
+            return false;
+        }
+
+        return !$document->isApproved();
+    }
+
+    public function reject(User $user, Document $document): bool
+    {
+        if (!$user->isAdmin()) {
+            return false;
+        }
+
+        if ($document->isArchived()) {
+            return false;
+        }
+
+        return !$document->isRejected();
     }
 }
