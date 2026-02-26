@@ -24,6 +24,7 @@ class StoreDocumentRequest extends FormRequest
             'description' => ['nullable', 'string'],
             'category_id' => ['required', 'integer', 'exists:document_categories,id'],
             'access_level' => ['required', 'string', 'in:public,department,private'],
+            'expires_at' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:today'],
             'department_id' => $departmentRules,
             'file' => ['required', 'file', 'max:10240', 'mimes:pdf,docx,xlsx,jpg,jpeg,png'],
         ];
@@ -46,6 +47,9 @@ class StoreDocumentRequest extends FormRequest
             'access_level.string' => 'Access level must be a valid text value.',
             'access_level.in' => 'Access level must be one of: public, department, or private.',
 
+            'expires_at.date_format' => 'Expiry date must use YYYY-MM-DD format.',
+            'expires_at.after_or_equal' => 'Expiry date must be today or a future date.',
+
             'department_id.required' => 'Department is required for your account. Please select a department.',
             'department_id.integer' => 'Department must be a valid numeric ID.',
             'department_id.exists' => 'Selected department was not found. Please choose a valid department.',
@@ -63,6 +67,7 @@ class StoreDocumentRequest extends FormRequest
             'category_id' => 'category',
             'department_id' => 'department',
             'access_level' => 'access level',
+            'expires_at' => 'expiry date',
         ];
     }
 }

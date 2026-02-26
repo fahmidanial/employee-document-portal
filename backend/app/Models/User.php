@@ -80,4 +80,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(DocumentActivity::class);
     }
+
+    public function documentVersions(): HasMany
+    {
+        return $this->hasMany(DocumentVersion::class, 'uploaded_by');
+    }
 }

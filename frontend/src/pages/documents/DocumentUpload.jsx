@@ -14,6 +14,7 @@ const ALLOWED_TYPES = {
 
 const ALLOWED_EXTENSIONS = '.pdf,.docx,.xlsx,.jpg,.jpeg,.png';
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
+const MAX_FILES_PER_BATCH = 10;
 
 const formatFileSize = (bytes) => {
     if (bytes === 0) return '0 Bytes';
@@ -21,6 +22,20 @@ const formatFileSize = (bytes) => {
     const sizes = ['Bytes', 'KB', 'MB', 'GB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+};
+
+const buildFileIcon = (fileName) => {
+    const ext = fileName.split('.').pop().toLowerCase();
+    const icons = {
+        pdf: '📄',
+        docx: '📝',
+        xlsx: '📊',
+        jpg: '🖼️',
+        jpeg: '🖼️',
+        png: '🖼️',
+    };
+
+    return icons[ext] || '📁';
 };
 
 const DocumentUpload = () => {
@@ -33,8 +48,8 @@ const DocumentUpload = () => {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [fieldErrors, setFieldErrors] = useState({});
-    const [success, setSuccess] = useState(false);
-    const [file, setFile] = useState(null);
+    const [successMessage, setSuccessMessage] = useState('');
+    const [selectedFiles, setSelectedFiles] = useState([]);
     const [fileError, setFileError] = useState('');
     const [dragActive, setDragActive] = useState(false);
 
@@ -44,6 +59,7 @@ const DocumentUpload = () => {
         category_id: '',
         department_id: user?.department_id || '',
         access_level: 'public',
+        expires_at: '',
     });
 
     useEffect(() => {
@@ -62,34 +78,74 @@ const DocumentUpload = () => {
         fetchMasterData();
     }, []);
 
-    const validateFile = (selectedFile) => {
-        if (!selectedFile) {
-            return 'Please select a file to upload.';
+    const backendFileErrors = Object.entries(fieldErrors)
+        .filter(([key]) => key === 'files' || key.startsWith('files.'))
+        .flatMap(([, messages]) => messages || []);
+
+    const validateSingleFile = (candidateFile) => {
+        if (!candidateFile) {
+            return 'File is missing.';
         }
-        if (!Object.keys(ALLOWED_TYPES).includes(selectedFile.type)) {
+
+        if (!Object.keys(ALLOWED_TYPES).includes(candidateFile.type)) {
             return `Unsupported file type. Allowed: ${Object.values(ALLOWED_TYPES).join(', ')}`;
         }
-        if (selectedFile.size > MAX_FILE_SIZE) {
-            return `File size (${formatFileSize(selectedFile.size)}) exceeds the 10 MB limit.`;
+
+        if (candidateFile.size > MAX_FILE_SIZE) {
+            return `File size (${formatFileSize(candidateFile.size)}) exceeds the 10 MB limit.`;
         }
+
         return '';
     };
 
-    const handleFileSelect = (selectedFile) => {
-        setFileError('');
-        const validationError = validateFile(selectedFile);
-        if (validationError) {
-            setFileError(validationError);
-            setFile(null);
+    const addFiles = (incomingFiles) => {
+        const incoming = Array.from(incomingFiles || []);
+
+        if (incoming.length === 0) {
             return;
         }
-        setFile(selectedFile);
+
+        const remainingSlots = MAX_FILES_PER_BATCH - selectedFiles.length;
+
+        if (remainingSlots <= 0) {
+            setFileError(`You can upload up to ${MAX_FILES_PER_BATCH} files in one batch.`);
+            return;
+        }
+
+        const accepted = [];
+        const rejectedMessages = [];
+
+        incoming.forEach((candidateFile, index) => {
+            if (index >= remainingSlots) {
+                rejectedMessages.push(`${candidateFile.name}: exceeds ${MAX_FILES_PER_BATCH}-file limit.`);
+                return;
+            }
+
+            const validationError = validateSingleFile(candidateFile);
+            if (validationError) {
+                rejectedMessages.push(`${candidateFile.name}: ${validationError}`);
+                return;
+            }
+
+            accepted.push({
+                id: `${candidateFile.name}-${candidateFile.size}-${candidateFile.lastModified}-${Math.random().toString(36).slice(2)}`,
+                file: candidateFile,
+            });
+        });
+
+        if (accepted.length > 0) {
+            setSelectedFiles((prev) => [...prev, ...accepted]);
+        }
+
+        setFileError(rejectedMessages.join(' '));
+
+        if (fileInputRef.current) {
+            fileInputRef.current.value = '';
+        }
     };
 
     const handleFileInputChange = (e) => {
-        if (e.target.files && e.target.files[0]) {
-            handleFileSelect(e.target.files[0]);
-        }
+        addFiles(e.target.files);
     };
 
     const handleDrag = (e) => {
@@ -106,17 +162,19 @@ const DocumentUpload = () => {
         e.preventDefault();
         e.stopPropagation();
         setDragActive(false);
-        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-            handleFileSelect(e.dataTransfer.files[0]);
-        }
+
+        addFiles(e.dataTransfer.files);
     };
 
-    const removeFile = () => {
-        setFile(null);
+    const removeFile = (fileId) => {
+        setSelectedFiles((prev) => prev.filter((entry) => entry.id !== fileId));
         setFileError('');
-        if (fileInputRef.current) {
-            fileInputRef.current.value = '';
-        }
+    };
+
+    const clearFiles = () => {
+        setSelectedFiles([]);
+        setFileError('');
+        if (fileInputRef.current) fileInputRef.current.value = '';
     };
 
     const handleChange = (e) => {
@@ -135,29 +193,51 @@ const DocumentUpload = () => {
         e.preventDefault();
         setError('');
         setFieldErrors({});
+        setSuccessMessage('');
 
-        const validationError = validateFile(file);
-        if (validationError) {
-            setFileError(validationError);
+        if (selectedFiles.length === 0) {
+            setFileError('Please select at least one valid file to upload.');
             return;
         }
 
+        setFileError('');
         setLoading(true);
 
         try {
             const payload = new FormData();
-            payload.append('title', formData.title);
-            payload.append('description', formData.description);
-            payload.append('category_id', formData.category_id);
-            payload.append('department_id', formData.department_id);
-            payload.append('access_level', formData.access_level);
-            payload.append('file', file);
 
-            await api.post('/documents', payload, {
+            payload.append('title', formData.title);
+
+            if (formData.description) {
+                payload.append('description', formData.description);
+            }
+
+            payload.append('category_id', formData.category_id);
+
+            if (formData.department_id) {
+                payload.append('department_id', formData.department_id);
+            }
+
+            payload.append('access_level', formData.access_level);
+
+            if (formData.expires_at) {
+                payload.append('expires_at', formData.expires_at);
+            }
+
+            selectedFiles.forEach((entry) => {
+                payload.append('files[]', entry.file);
+            });
+
+            const response = await api.post('/documents/bulk', payload, {
                 headers: { 'Content-Type': 'multipart/form-data' },
             });
 
-            setSuccess(true);
+            const uploadedCount = Number(response.data?.count) || selectedFiles.length;
+
+            setSuccessMessage(
+                `✅ ${uploadedCount} document${uploadedCount === 1 ? '' : 's'} uploaded successfully! Redirecting...`
+            );
+
             setTimeout(() => {
                 navigate('/documents');
             }, 2000);
@@ -166,25 +246,11 @@ const DocumentUpload = () => {
                 setFieldErrors(err.response.data.errors);
                 setError('Please fix the validation errors below.');
             } else {
-                setError(err.response?.data?.message || 'Failed to create document');
+                setError(err.response?.data?.message || 'Failed to upload documents');
             }
         } finally {
             setLoading(false);
         }
-    };
-
-    const getFileIcon = () => {
-        if (!file) return null;
-        const ext = file.name.split('.').pop().toLowerCase();
-        const icons = {
-            pdf: '📄',
-            docx: '📝',
-            xlsx: '📊',
-            jpg: '🖼️',
-            jpeg: '🖼️',
-            png: '🖼️',
-        };
-        return icons[ext] || '📁';
     };
 
     return (
@@ -193,13 +259,18 @@ const DocumentUpload = () => {
                 {/* Header */}
                 <div className="mb-6">
                     <h1 className="text-2xl font-bold text-gray-900">Upload Document</h1>
-                    <p className="text-gray-500">Add a new document to the portal</p>
+                    <p className="text-gray-500">Add new document(s) to the portal — up to {MAX_FILES_PER_BATCH} files per batch</p>
+                    {!isAdmin && (
+                        <p className="mt-2 text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 inline-flex">
+                            Your upload will be pending approval before it is published to employees.
+                        </p>
+                    )}
                 </div>
 
                 {/* Success Message */}
-                {success && (
+                {successMessage && (
                     <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg">
-                        <p className="text-green-600">✅ Document uploaded successfully! Redirecting...</p>
+                        <p className="text-green-600">{successMessage}</p>
                     </div>
                 )}
 
@@ -245,7 +316,7 @@ const DocumentUpload = () => {
 
                     {/* File Upload Zone */}
                     <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">File *</label>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Files *</label>
                         <div
                             onDragEnter={handleDrag}
                             onDragLeave={handleDrag}
@@ -254,7 +325,7 @@ const DocumentUpload = () => {
                             onClick={() => fileInputRef.current?.click()}
                             className={`relative border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors ${dragActive
                                 ? 'border-blue-500 bg-blue-50'
-                                : file
+                                : selectedFiles.length > 0
                                     ? 'border-green-300 bg-green-50'
                                     : fileError
                                         ? 'border-red-300 bg-red-50'
@@ -265,37 +336,65 @@ const DocumentUpload = () => {
                                 ref={fileInputRef}
                                 type="file"
                                 accept={ALLOWED_EXTENSIONS}
+                                multiple
                                 onChange={handleFileInputChange}
                                 className="hidden"
                             />
 
-                            {file ? (
-                                <div className="flex items-center justify-center space-x-3">
-                                    <span className="text-2xl">{getFileIcon()}</span>
-                                    <div className="text-left">
-                                        <p className="text-sm font-medium text-gray-900">{file.name}</p>
-                                        <p className="text-xs text-gray-500">{formatFileSize(file.size)}</p>
+                            {selectedFiles.length > 0 ? (
+                                <div className="space-y-3 text-left">
+                                    <div className="flex items-center justify-between">
+                                        <p className="text-sm font-medium text-gray-800">
+                                            {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'} selected
+                                        </p>
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                clearFiles();
+                                            }}
+                                            className="text-xs text-red-600 hover:text-red-700"
+                                        >
+                                            Clear all
+                                        </button>
                                     </div>
-                                    <button
-                                        type="button"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            removeFile();
-                                        }}
-                                        className="ml-2 p-1 text-gray-400 hover:text-red-500 transition"
-                                        title="Remove file"
-                                    >
-                                        ✕
-                                    </button>
+
+                                    <div className="space-y-2">
+                                        {selectedFiles.map((entry) => (
+                                            <div
+                                                key={entry.id}
+                                                className="bg-white border border-green-100 rounded-lg p-3 flex items-center gap-3"
+                                            >
+                                                <div className="flex items-center min-w-0 flex-1 gap-3">
+                                                    <span className="text-xl">{buildFileIcon(entry.file.name)}</span>
+                                                    <div className="min-w-0">
+                                                        <p className="text-sm font-medium text-gray-900 truncate">{entry.file.name}</p>
+                                                        <p className="text-xs text-gray-500">{formatFileSize(entry.file.size)}</p>
+                                                    </div>
+                                                </div>
+
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        removeFile(entry.id);
+                                                    }}
+                                                    className="px-2 py-1 text-xs text-red-600 hover:text-red-700"
+                                                >
+                                                    Remove
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
                                 </div>
                             ) : (
                                 <>
                                     <div className="text-4xl mb-2">📂</div>
                                     <p className="text-sm text-gray-600">
-                                        <span className="font-semibold text-blue-600">Click to browse</span> or drag and drop your file here
+                                        <span className="font-semibold text-blue-600">Click to browse</span> or drag and drop your files here
                                     </p>
                                     <p className="text-xs text-gray-400 mt-1">
-                                        Supported: PDF, DOCX, XLSX, JPG, PNG — Max 10 MB
+                                        Supported: PDF, DOCX, XLSX, JPG, PNG — Max 10 MB each, up to {MAX_FILES_PER_BATCH} files
                                     </p>
                                 </>
                             )}
@@ -304,9 +403,9 @@ const DocumentUpload = () => {
                         {fileError && (
                             <p className="mt-1 text-sm text-red-600">{fileError}</p>
                         )}
-                        {fieldErrors.file && (
-                            <p className="mt-1 text-sm text-red-600">{fieldErrors.file[0]}</p>
-                        )}
+                        {backendFileErrors.map((message, index) => (
+                            <p key={`${message}-${index}`} className="mt-1 text-sm text-red-600">{message}</p>
+                        ))}
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -368,6 +467,22 @@ const DocumentUpload = () => {
                         )}
                     </div>
 
+                    <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Expiry Date</label>
+                        <input
+                            type="date"
+                            name="expires_at"
+                            value={formData.expires_at}
+                            onChange={handleChange}
+                            min={new Date().toISOString().split('T')[0]}
+                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                        />
+                        <p className="text-xs text-gray-400 mt-1">Optional. Document will be auto-archived after this date.</p>
+                        {fieldErrors.expires_at && (
+                            <p className="mt-1 text-sm text-red-600">{fieldErrors.expires_at[0]}</p>
+                        )}
+                    </div>
+
                     {/* Buttons */}
                     <div className="flex justify-end space-x-3">
                         <button
@@ -382,7 +497,7 @@ const DocumentUpload = () => {
                             disabled={loading}
                             className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition disabled:opacity-50"
                         >
-                            {loading ? 'Uploading...' : 'Upload Document'}
+                            {loading ? 'Uploading...' : 'Upload Documents'}
                         </button>
                     </div>
                 </form>

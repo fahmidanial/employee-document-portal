@@ -5,11 +5,12 @@ import Layout from '../../components/Layout';
 import api from '../../services/api';
 
 const PREVIEWABLE_TYPES = ['pdf', 'jpg', 'jpeg', 'png'];
+const VERSION_UPLOAD_ALLOWED_EXTENSIONS = '.pdf,.docx,.xlsx,.jpg,.jpeg,.png';
 
 const DocumentDetails = () => {
     const { id } = useParams();
     const navigate = useNavigate();
-    const { user, isAdmin } = useAuth();
+    const { user, isAdmin, isManager } = useAuth();
 
     const [document, setDocument] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -21,6 +22,18 @@ const DocumentDetails = () => {
     const [previewError, setPreviewError] = useState('');
     const [previewUrl, setPreviewUrl] = useState('');
     const [previewMimeType, setPreviewMimeType] = useState('');
+    const [showVersionModal, setShowVersionModal] = useState(false);
+    const [versionFile, setVersionFile] = useState(null);
+    const [versionChangeNotes, setVersionChangeNotes] = useState('');
+    const [versionUploading, setVersionUploading] = useState(false);
+    const [versionUploadError, setVersionUploadError] = useState('');
+    const [versionDownloadLoadingId, setVersionDownloadLoadingId] = useState(null);
+    const [versionPreviewLoadingId, setVersionPreviewLoadingId] = useState(null);
+    const [versionDeletingId, setVersionDeletingId] = useState(null);
+    const [approvalActionLoading, setApprovalActionLoading] = useState('');
+    const [showRejectModal, setShowRejectModal] = useState(false);
+    const [rejectionReason, setRejectionReason] = useState('');
+    const [rejectionError, setRejectionError] = useState('');
 
     useEffect(() => {
         const fetchDocument = async () => {
@@ -39,7 +52,9 @@ const DocumentDetails = () => {
     useEffect(() => {
         if (!document) return;
 
-        if (!PREVIEWABLE_TYPES.includes((document.file_type || '').toLowerCase())) {
+        const previewFileType = (document.latest_version?.file_type || document.file_type || '').toLowerCase();
+
+        if (!PREVIEWABLE_TYPES.includes(previewFileType)) {
             setPreviewUrl('');
             setPreviewMimeType('');
             setPreviewError('Preview is not available for this file type. Please download to view the file.');
@@ -91,6 +106,15 @@ const DocumentDetails = () => {
 
     const canEdit = isAdmin || document?.uploaded_by === user?.id;
     const canDelete = isAdmin || document?.uploaded_by === user?.id;
+    const canManageVersions = canEdit;
+
+    const approvalStatus = (document?.approval_status || 'pending').toLowerCase();
+    const isPendingApproval = approvalStatus === 'pending';
+    const isRejected = approvalStatus === 'rejected';
+    const canManageApproval = isAdmin && !document?.is_archived;
+
+    const latestVersion = document?.latest_version || null;
+    const versions = Array.isArray(document?.versions) ? document.versions : [];
 
     const handleDownload = async () => {
         setDownloading(true);
@@ -99,10 +123,12 @@ const DocumentDetails = () => {
                 responseType: 'blob',
             });
 
+            const latestFileName = latestVersion?.file_name || document.file_name || 'document.pdf';
+
             const url = window.URL.createObjectURL(new Blob([response.data]));
             const link = window.document.createElement('a');
             link.href = url;
-            link.setAttribute('download', document.file_name || 'document.pdf');
+            link.setAttribute('download', latestFileName);
             window.document.body.appendChild(link);
             link.click();
             link.remove();
@@ -117,6 +143,169 @@ const DocumentDetails = () => {
         }
     };
 
+    const handleDownloadVersion = async (version) => {
+        setVersionDownloadLoadingId(version.id);
+
+        try {
+            const response = await api.get(`/documents/${id}/versions/${version.id}/download`, {
+                responseType: 'blob',
+            });
+
+            const url = window.URL.createObjectURL(new Blob([response.data]));
+            const link = window.document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', version.file_name || `document-v${version.version_number}`);
+            window.document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.URL.revokeObjectURL(url);
+
+            setDocument((prev) => ({
+                ...prev,
+                download_count: (prev?.download_count || 0) + 1,
+            }));
+        } catch {
+            alert('Version download failed');
+        } finally {
+            setVersionDownloadLoadingId(null);
+        }
+    };
+
+    const handlePreviewVersion = async (version) => {
+        if (!PREVIEWABLE_TYPES.includes((version.file_type || '').toLowerCase())) {
+            alert('Preview is not available for this file type.');
+            return;
+        }
+
+        setVersionPreviewLoadingId(version.id);
+
+        try {
+            const response = await api.get(`/documents/${id}/versions/${version.id}/preview`, {
+                responseType: 'blob',
+            });
+
+            setPreviewUrl((previousUrl) => {
+                if (previousUrl) {
+                    window.URL.revokeObjectURL(previousUrl);
+                }
+
+                return window.URL.createObjectURL(response.data);
+            });
+
+            setPreviewMimeType(response.data?.type || response.headers?.['content-type'] || 'application/octet-stream');
+            setPreviewError('');
+        } catch {
+            alert('Version preview failed');
+        } finally {
+            setVersionPreviewLoadingId(null);
+        }
+    };
+
+    const handleDeleteVersion = async (version) => {
+        const latestVersionId = latestVersion?.id;
+
+        if (latestVersionId === version.id) {
+            alert('Latest version cannot be deleted. Upload newer version first.');
+            return;
+        }
+
+        const confirmed = window.confirm(
+            `Delete version v${version.version_number} (${version.file_name})? This action cannot be undone.`
+        );
+
+        if (!confirmed) {
+            return;
+        }
+
+        setVersionDeletingId(version.id);
+
+        try {
+            const response = await api.delete(`/documents/${id}/versions/${version.id}`);
+            const updatedDocument = response.data?.document;
+
+            if (updatedDocument) {
+                setDocument(updatedDocument);
+            } else {
+                const fallback = await api.get(`/documents/${id}`);
+                setDocument(fallback.data);
+            }
+        } catch (deleteError) {
+            alert(deleteError.response?.data?.message || 'Failed to delete version');
+        } finally {
+            setVersionDeletingId(null);
+        }
+    };
+
+    const resetVersionModalState = () => {
+        setVersionFile(null);
+        setVersionChangeNotes('');
+        setVersionUploadError('');
+        setVersionUploading(false);
+    };
+
+    const openVersionModal = () => {
+        resetVersionModalState();
+        setShowVersionModal(true);
+    };
+
+    const closeVersionModal = (forceClose = false) => {
+        if (versionUploading && !forceClose) {
+            return;
+        }
+
+        setShowVersionModal(false);
+        resetVersionModalState();
+    };
+
+    const handleUploadVersion = async (event) => {
+        event.preventDefault();
+        setVersionUploadError('');
+
+        if (!versionFile) {
+            setVersionUploadError('Please select a file before uploading.');
+            return;
+        }
+
+        setVersionUploading(true);
+
+        try {
+            const payload = new FormData();
+            payload.append('file', versionFile);
+
+            if (versionChangeNotes.trim()) {
+                payload.append('change_notes', versionChangeNotes.trim());
+            }
+
+            const response = await api.post(`/documents/${id}/versions`, payload, {
+                headers: {
+                    'Content-Type': 'multipart/form-data',
+                },
+            });
+
+            const updatedDocument = response.data?.document;
+
+            if (updatedDocument) {
+                setDocument(updatedDocument);
+            } else {
+                const fallback = await api.get(`/documents/${id}`);
+                setDocument(fallback.data);
+            }
+
+            closeVersionModal(true);
+        } catch (uploadError) {
+            if (uploadError.response?.status === 422) {
+                const validationErrors = uploadError.response?.data?.errors || {};
+                const firstError = Object.values(validationErrors).flat()?.[0];
+
+                setVersionUploadError(firstError || 'Validation failed while uploading version.');
+            } else {
+                setVersionUploadError(uploadError.response?.data?.message || 'Failed to upload new version.');
+            }
+        } finally {
+            setVersionUploading(false);
+        }
+    };
+
     const handleDelete = async () => {
         setDeleting(true);
         try {
@@ -126,6 +315,70 @@ const DocumentDetails = () => {
             alert('Delete failed');
             setDeleting(false);
         }
+    };
+
+    const submitApprovalAction = async (action, payload = undefined) => {
+        if (!canManageApproval) {
+            return;
+        }
+
+        setApprovalActionLoading(action);
+
+        try {
+            await api.patch(`/documents/${id}/${action}`, payload);
+
+            const refreshed = await api.get(`/documents/${id}`);
+            setDocument(refreshed.data);
+
+            if (action === 'reject') {
+                setShowRejectModal(false);
+                setRejectionReason('');
+                setRejectionError('');
+            }
+        } catch (actionError) {
+            const message = actionError.response?.data?.message || 'Failed to update approval status.';
+
+            if (action === 'reject') {
+                const validationErrors = actionError.response?.data?.errors || {};
+                const firstError = Object.values(validationErrors).flat()?.[0];
+                setRejectionError(firstError || message);
+            } else {
+                alert(message);
+            }
+        } finally {
+            setApprovalActionLoading('');
+        }
+    };
+
+    const handleApprove = () => {
+        void submitApprovalAction('approve');
+    };
+
+    const openRejectModal = () => {
+        setRejectionReason('');
+        setRejectionError('');
+        setShowRejectModal(true);
+    };
+
+    const closeRejectModal = () => {
+        if (approvalActionLoading === 'reject') {
+            return;
+        }
+
+        setShowRejectModal(false);
+        setRejectionReason('');
+        setRejectionError('');
+    };
+
+    const handleRejectSubmit = (event) => {
+        event.preventDefault();
+
+        if (!rejectionReason.trim()) {
+            setRejectionError('Rejection reason is required.');
+            return;
+        }
+
+        void submitApprovalAction('reject', { reason: rejectionReason.trim() });
     };
 
     const formatFileSize = (bytes) => {
@@ -142,6 +395,25 @@ const DocumentDetails = () => {
             hour: '2-digit',
             minute: '2-digit',
         });
+    };
+
+    const approvalBadgeClass = (status) => {
+        switch ((status || '').toLowerCase()) {
+            case 'approved':
+                return 'bg-emerald-100 text-emerald-700 border-emerald-200';
+            case 'rejected':
+                return 'bg-rose-100 text-rose-700 border-rose-200';
+            default:
+                return 'bg-amber-100 text-amber-700 border-amber-200';
+        }
+    };
+
+    const approvalBadgeLabel = (status) => {
+        const normalized = (status || '').toLowerCase();
+
+        if (normalized === 'approved') return 'Approved';
+        if (normalized === 'rejected') return 'Rejected';
+        return 'Pending Approval';
     };
 
     const renderPreview = () => {
@@ -234,6 +506,14 @@ const DocumentDetails = () => {
                         >
                             {downloading ? 'Downloading...' : '⬇️ Download'}
                         </button>
+                        {canManageVersions && (
+                            <button
+                                onClick={openVersionModal}
+                                className="inline-flex items-center px-4 py-2 bg-indigo-100 text-indigo-700 rounded-lg hover:bg-indigo-200 transition"
+                            >
+                                🆕 New Version
+                            </button>
+                        )}
                         {canEdit && (
                             <Link
                                 to={`/documents/${id}/edit`}
@@ -253,6 +533,46 @@ const DocumentDetails = () => {
                     </div>
                 </div>
 
+                <div className="mb-6 flex flex-wrap items-center gap-2">
+                    <span
+                        className={`inline-flex items-center px-3 py-1 text-xs font-medium rounded-full border ${approvalBadgeClass(document.approval_status)}`}
+                    >
+                        {approvalBadgeLabel(document.approval_status)}
+                    </span>
+
+                    {canManageApproval && (
+                        <>
+                            {!document.is_archived && approvalStatus !== 'approved' && (
+                                <button
+                                    type="button"
+                                    onClick={handleApprove}
+                                    disabled={approvalActionLoading === 'approve'}
+                                    className="inline-flex items-center px-3 py-1 text-xs font-medium rounded-full bg-emerald-100 text-emerald-700 hover:bg-emerald-200 disabled:opacity-50"
+                                >
+                                    {approvalActionLoading === 'approve' ? 'Approving...' : '✅ Approve'}
+                                </button>
+                            )}
+
+                            {!document.is_archived && approvalStatus !== 'rejected' && (
+                                <button
+                                    type="button"
+                                    onClick={openRejectModal}
+                                    disabled={approvalActionLoading === 'reject'}
+                                    className="inline-flex items-center px-3 py-1 text-xs font-medium rounded-full bg-rose-100 text-rose-700 hover:bg-rose-200 disabled:opacity-50"
+                                >
+                                    Reject
+                                </button>
+                            )}
+                        </>
+                    )}
+
+                    {(isPendingApproval || isRejected) && isManager && document.uploaded_by === user?.id && (
+                        <span className="inline-flex items-center px-3 py-1 text-xs font-medium rounded-full bg-blue-50 text-blue-700 border border-blue-100">
+                            Waiting for admin approval before publishing
+                        </span>
+                    )}
+                </div>
+
                 {/* Metadata Grid */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-6">
                     <div>
@@ -268,12 +588,42 @@ const DocumentDetails = () => {
                         <p className="font-medium text-gray-900 capitalize">{document.access_level}</p>
                     </div>
                     <div>
+                        <p className="text-sm text-gray-500">Approval Status</p>
+                        <p className="font-medium text-gray-900">{approvalBadgeLabel(document.approval_status)}</p>
+                    </div>
+                    <div>
+                        <p className="text-sm text-gray-500">Approved By</p>
+                        <p className="font-medium text-gray-900">{document.approved_by?.name || '—'}</p>
+                    </div>
+                    <div>
+                        <p className="text-sm text-gray-500">Approved At</p>
+                        <p className="font-medium text-gray-900">{document.approved_at ? formatDate(document.approved_at) : '—'}</p>
+                    </div>
+                    <div>
+                        <p className="text-sm text-gray-500">Rejected By</p>
+                        <p className="font-medium text-gray-900">{document.rejected_by?.name || '—'}</p>
+                    </div>
+                    <div>
+                        <p className="text-sm text-gray-500">Rejected At</p>
+                        <p className="font-medium text-gray-900">{document.rejected_at ? formatDate(document.rejected_at) : '—'}</p>
+                    </div>
+                    <div className="sm:col-span-2 lg:col-span-4">
+                        <p className="text-sm text-gray-500">Rejection Reason</p>
+                        <p className="font-medium text-gray-900 whitespace-pre-line">{document.rejection_reason || '—'}</p>
+                    </div>
+                    <div>
                         <p className="text-sm text-gray-500">File Type</p>
-                        <p className="font-medium text-gray-900 uppercase">{document.file_type}</p>
+                        <p className="font-medium text-gray-900 uppercase">{latestVersion?.file_type || document.file_type}</p>
                     </div>
                     <div>
                         <p className="text-sm text-gray-500">File Size</p>
-                        <p className="font-medium text-gray-900">{formatFileSize(document.file_size)}</p>
+                        <p className="font-medium text-gray-900">{formatFileSize(latestVersion?.file_size || document.file_size)}</p>
+                    </div>
+                    <div>
+                        <p className="text-sm text-gray-500">Current Version</p>
+                        <p className="font-medium text-gray-900">
+                            v{latestVersion?.version_number || 1}
+                        </p>
                     </div>
                     <div>
                         <p className="text-sm text-gray-500">Downloads</p>
@@ -294,6 +644,218 @@ const DocumentDetails = () => {
                 <h2 className="text-lg font-semibold text-gray-900 mb-4">Document Preview</h2>
                 {renderPreview()}
             </div>
+
+            <div className="mt-6 bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+                <div className="flex items-center justify-between mb-4">
+                    <h2 className="text-lg font-semibold text-gray-900">Version History</h2>
+                    <span className="text-sm text-gray-500">
+                        {versions.length} version{versions.length === 1 ? '' : 's'}
+                    </span>
+                </div>
+
+                {versions.length === 0 ? (
+                    <p className="text-sm text-gray-500">No versions available.</p>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="min-w-full divide-y divide-gray-200">
+                            <thead className="bg-gray-50">
+                                <tr>
+                                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Version</th>
+                                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">File</th>
+                                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden sm:table-cell">Uploaded By</th>
+                                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden md:table-cell">Date</th>
+                                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden lg:table-cell">Change Notes</th>
+                                    <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody className="bg-white divide-y divide-gray-200">
+                                {versions.map((version) => {
+                                    const isDownloadingVersion = versionDownloadLoadingId === version.id;
+                                    const isPreviewingVersion = versionPreviewLoadingId === version.id;
+                                    const isDeletingVersion = versionDeletingId === version.id;
+                                    const previewable = PREVIEWABLE_TYPES.includes((version.file_type || '').toLowerCase());
+                                    const isLatest = latestVersion?.id === version.id;
+
+                                    return (
+                                        <tr key={version.id}>
+                                            <td className="px-4 py-3 text-sm font-medium text-gray-900">
+                                                v{version.version_number}
+                                                {isLatest && (
+                                                    <span className="ml-2 inline-flex px-2 py-0.5 text-xs rounded-full bg-green-100 text-green-700">
+                                                        Latest
+                                                    </span>
+                                                )}
+                                            </td>
+                                            <td className="px-4 py-3 text-sm text-gray-700">
+                                                <p className="font-medium">{version.file_name}</p>
+                                                <p className="text-xs text-gray-500 uppercase">
+                                                    {version.file_type} • {formatFileSize(version.file_size)}
+                                                </p>
+                                            </td>
+                                            <td className="px-4 py-3 text-sm text-gray-700 hidden sm:table-cell">
+                                                {version.uploader?.name || 'System'}
+                                            </td>
+                                            <td className="px-4 py-3 text-sm text-gray-700 hidden md:table-cell">
+                                                {formatDate(version.created_at)}
+                                            </td>
+                                            <td className="px-4 py-3 text-sm text-gray-600 hidden lg:table-cell max-w-sm">
+                                                <span className="line-clamp-2">
+                                                    {version.change_notes || '—'}
+                                                </span>
+                                            </td>
+                                            <td className="px-4 py-3 text-right">
+                                                <div className="inline-flex items-center gap-3">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDownloadVersion(version)}
+                                                        disabled={isDownloadingVersion}
+                                                        className="text-blue-600 hover:text-blue-800 text-sm font-medium disabled:opacity-50"
+                                                    >
+                                                        {isDownloadingVersion ? 'Downloading...' : 'Download'}
+                                                    </button>
+
+                                                    {previewable && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handlePreviewVersion(version)}
+                                                            disabled={isPreviewingVersion}
+                                                            className="text-indigo-600 hover:text-indigo-800 text-sm font-medium disabled:opacity-50"
+                                                        >
+                                                            {isPreviewingVersion ? 'Loading...' : 'Preview'}
+                                                        </button>
+                                                    )}
+
+                                                    {canManageVersions && !isLatest && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDeleteVersion(version)}
+                                                            disabled={isDeletingVersion}
+                                                            className="text-red-600 hover:text-red-800 text-sm font-medium disabled:opacity-50"
+                                                        >
+                                                            {isDeletingVersion ? 'Deleting...' : 'Delete'}
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </div>
+
+            {showVersionModal && (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                    <div className="bg-white rounded-xl p-6 max-w-lg w-full mx-4">
+                        <h3 className="text-lg font-bold text-gray-900 mb-2">Upload New Version</h3>
+                        <p className="text-sm text-gray-500 mb-4">
+                            Add a new file for this document. It will become the latest downloadable version.
+                        </p>
+
+                        <form onSubmit={handleUploadVersion} className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">File *</label>
+                                <input
+                                    type="file"
+                                    accept={VERSION_UPLOAD_ALLOWED_EXTENSIONS}
+                                    onChange={(event) => setVersionFile(event.target.files?.[0] || null)}
+                                    required
+                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+                                />
+                                <p className="text-xs text-gray-400 mt-1">
+                                    Allowed: PDF, DOCX, XLSX, JPG, JPEG, PNG (max 10MB).
+                                </p>
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Change Notes</label>
+                                <textarea
+                                    rows={3}
+                                    value={versionChangeNotes}
+                                    onChange={(event) => setVersionChangeNotes(event.target.value)}
+                                    placeholder="Describe what's changed in this version"
+                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+                                />
+                            </div>
+
+                            {versionUploadError && (
+                                <div className="p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700">
+                                    {versionUploadError}
+                                </div>
+                            )}
+
+                            <div className="flex justify-end gap-3">
+                                <button
+                                    type="button"
+                                    onClick={closeVersionModal}
+                                    disabled={versionUploading}
+                                    className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={versionUploading}
+                                    className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                                >
+                                    {versionUploading ? 'Uploading...' : 'Upload Version'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {showRejectModal && (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                    <div className="bg-white rounded-xl p-6 max-w-lg w-full mx-4">
+                        <h3 className="text-lg font-bold text-gray-900 mb-2">Reject Document</h3>
+                        <p className="text-sm text-gray-500 mb-4">
+                            Provide a reason so the uploader can fix and resubmit this document.
+                        </p>
+
+                        <form onSubmit={handleRejectSubmit} className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Reason *</label>
+                                <textarea
+                                    rows={4}
+                                    value={rejectionReason}
+                                    onChange={(event) => setRejectionReason(event.target.value)}
+                                    placeholder="Explain why this document is rejected"
+                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+                                    required
+                                />
+                            </div>
+
+                            {rejectionError && (
+                                <div className="p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700">
+                                    {rejectionError}
+                                </div>
+                            )}
+
+                            <div className="flex justify-end gap-3">
+                                <button
+                                    type="button"
+                                    onClick={closeRejectModal}
+                                    disabled={approvalActionLoading === 'reject'}
+                                    className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={approvalActionLoading === 'reject'}
+                                    className="px-4 py-2 bg-rose-600 text-white rounded-lg hover:bg-rose-700 disabled:opacity-50"
+                                >
+                                    {approvalActionLoading === 'reject' ? 'Rejecting...' : 'Reject Document'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
 
             {/* Delete Confirmation Modal */}
             {showDeleteModal && (

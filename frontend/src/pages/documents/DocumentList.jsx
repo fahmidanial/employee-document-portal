@@ -11,6 +11,7 @@ const PAGE_SIZE = 20;
 const DocumentList = () => {
     const { isAdmin, isManager } = useAuth();
     const [searchParams, setSearchParams] = useSearchParams();
+    const canFilterApproval = isAdmin || isManager;
 
     const [documents, setDocuments] = useState([]);
     const [departments, setDepartments] = useState([]);
@@ -22,6 +23,16 @@ const DocumentList = () => {
     const [search, setSearch] = useState(searchParams.get('search') || '');
     const [categoryId, setCategoryId] = useState(searchParams.get('category_id') || '');
     const [departmentId, setDepartmentId] = useState(searchParams.get('department_id') || '');
+    const [approvalStatus, setApprovalStatus] = useState(() => {
+        const value = (searchParams.get('approval_status') || 'all').toLowerCase();
+        return ['all', 'pending', 'approved', 'rejected'].includes(value) ? value : 'all';
+    });
+    const [uploadedFrom, setUploadedFrom] = useState(searchParams.get('uploaded_from') || '');
+    const [uploadedTo, setUploadedTo] = useState(searchParams.get('uploaded_to') || '');
+    const [archived, setArchived] = useState(() => {
+        const value = (searchParams.get('archived') || 'no').toLowerCase();
+        return ['all', 'yes', 'no'].includes(value) ? value : 'no';
+    });
     const [sortBy, setSortBy] = useState(searchParams.get('sort_by') || DEFAULT_SORT_BY);
     const [sortDir, setSortDir] = useState(searchParams.get('sort_dir') || DEFAULT_SORT_DIR);
     const page = parseInt(searchParams.get('page') || '1');
@@ -31,12 +42,16 @@ const DocumentList = () => {
         if (search) params.append('search', search);
         if (categoryId) params.append('category_id', categoryId);
         if (departmentId) params.append('department_id', departmentId);
+        if (canFilterApproval) params.append('approval_status', approvalStatus);
+        if (uploadedFrom) params.append('uploaded_from', uploadedFrom);
+        if (uploadedTo) params.append('uploaded_to', uploadedTo);
+        if (isAdmin) params.append('archived', archived);
         params.append('sort_by', sortBy);
         params.append('sort_dir', sortDir);
         params.append('page', page.toString());
         params.append('per_page', PAGE_SIZE.toString());
         return params.toString();
-    }, [search, categoryId, departmentId, sortBy, sortDir, page]);
+    }, [search, categoryId, departmentId, approvalStatus, uploadedFrom, uploadedTo, archived, sortBy, sortDir, page, isAdmin, canFilterApproval]);
 
     useEffect(() => {
         const fetchMasterData = async () => {
@@ -80,6 +95,14 @@ const DocumentList = () => {
         if (search) params.set('search', search);
         if (categoryId) params.set('category_id', categoryId);
         if (departmentId) params.set('department_id', departmentId);
+        if (canFilterApproval) {
+            params.set('approval_status', approvalStatus);
+        }
+        if (uploadedFrom) params.set('uploaded_from', uploadedFrom);
+        if (uploadedTo) params.set('uploaded_to', uploadedTo);
+        if (isAdmin) {
+            params.set('archived', archived);
+        }
         params.set('sort_by', sortBy);
         params.set('sort_dir', sortDir);
         params.set('page', '1');
@@ -91,6 +114,18 @@ const DocumentList = () => {
         setSortDir(nextSortDir);
 
         const params = new URLSearchParams(searchParams);
+        if (isAdmin) {
+            params.set('archived', archived);
+        } else {
+            params.delete('archived');
+        }
+
+        if (canFilterApproval) {
+            params.set('approval_status', approvalStatus);
+        } else {
+            params.delete('approval_status');
+        }
+
         params.set('sort_by', nextSortBy);
         params.set('sort_dir', nextSortDir);
         params.set('page', '1');
@@ -101,14 +136,53 @@ const DocumentList = () => {
         setSearch('');
         setCategoryId('');
         setDepartmentId('');
+        setApprovalStatus('all');
+        setUploadedFrom('');
+        setUploadedTo('');
+        setArchived('no');
         setSortBy(DEFAULT_SORT_BY);
         setSortDir(DEFAULT_SORT_DIR);
-        setSearchParams({
+        const nextParams = {
             sort_by: DEFAULT_SORT_BY,
             sort_dir: DEFAULT_SORT_DIR,
             page: '1',
-        });
+        };
+
+        if (isAdmin) {
+            nextParams.archived = 'no';
+        }
+
+        if (canFilterApproval) {
+            nextParams.approval_status = 'all';
+        }
+
+        setSearchParams(nextParams);
     };
+
+    const approvalBadgeClass = (status) => {
+        switch ((status || '').toLowerCase()) {
+            case 'approved':
+                return 'bg-emerald-100 text-emerald-700';
+            case 'rejected':
+                return 'bg-rose-100 text-rose-700';
+            default:
+                return 'bg-amber-100 text-amber-700';
+        }
+    };
+
+    const approvalLabel = (status) => {
+        const normalized = (status || '').toLowerCase();
+
+        if (normalized === 'approved') return 'Approved';
+        if (normalized === 'rejected') return 'Rejected';
+        return 'Pending Approval';
+    };
+
+    const filterGridColumns = isAdmin
+        ? 'lg:grid-cols-8'
+        : canFilterApproval
+            ? 'lg:grid-cols-7'
+            : 'lg:grid-cols-6';
 
     const formatFileSize = (bytes) => {
         if (bytes < 1024) return bytes + ' B';
@@ -122,6 +196,18 @@ const DocumentList = () => {
             month: 'short',
             day: 'numeric',
         });
+    };
+
+    const isExpiredDate = (dateString) => {
+        if (!dateString) return false;
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        const value = new Date(dateString);
+        value.setHours(0, 0, 0, 0);
+
+        return value < today;
     };
 
     return (
@@ -183,15 +269,21 @@ const DocumentList = () => {
 
             {/* Filters */}
             <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-6">
-                <form onSubmit={handleSearch} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <form
+                    onSubmit={handleSearch}
+                    className={`grid grid-cols-1 sm:grid-cols-2 ${filterGridColumns} gap-4`}
+                >
                     <div>
                         <input
                             type="text"
-                            placeholder="Search title or description..."
+                            placeholder="Title or within PDF"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
                         />
+                        <p className="text-xs text-gray-400 mt-1">
+                            Title, description, or PDF content...
+                        </p>
                     </div>
                     <div>
                         <select
@@ -217,6 +309,58 @@ const DocumentList = () => {
                             ))}
                         </select>
                     </div>
+
+                    {canFilterApproval && (
+                        <div>
+                            <select
+                                value={approvalStatus}
+                                onChange={(e) => setApprovalStatus(e.target.value)}
+                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                            >
+                                <option value="all">All Approval States</option>
+                                <option value="pending">Pending</option>
+                                <option value="approved">Approved</option>
+                                <option value="rejected">Rejected</option>
+                            </select>
+                            <p className="text-xs text-gray-400 mt-1">Publishing Approval</p>
+                        </div>
+                    )}
+                    <div>
+                        <input
+                            type="date"
+                            value={uploadedFrom}
+                            onChange={(e) => setUploadedFrom(e.target.value)}
+                            max={uploadedTo || undefined}
+                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                        />
+                        <p className="text-xs text-gray-400 mt-1">Upload Date From</p>
+                    </div>
+                    <div>
+                        <input
+                            type="date"
+                            value={uploadedTo}
+                            onChange={(e) => setUploadedTo(e.target.value)}
+                            min={uploadedFrom || undefined}
+                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                        />
+                        <p className="text-xs text-gray-400 mt-1">Upload Date To</p>
+                    </div>
+
+                    {isAdmin && (
+                        <div>
+                            <select
+                                value={archived}
+                                onChange={(e) => setArchived(e.target.value)}
+                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                            >
+                                <option value="no">Active Only</option>
+                                <option value="yes">Archived Only</option>
+                                <option value="all">All (Active + Archived)</option>
+                            </select>
+                            <p className="text-xs text-gray-400 mt-1">Document Status</p>
+                        </div>
+                    )}
+
                     <div className="flex space-x-2">
                         <button
                             type="submit"
@@ -270,6 +414,35 @@ const DocumentList = () => {
                                                 <div>
                                                     <p className="font-medium text-gray-900">{doc.title}</p>
                                                     <p className="text-sm text-gray-500 hidden sm:block">{doc.uploader?.name}</p>
+                                                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                                                        {doc.is_archived ? (
+                                                            <span className="inline-flex px-2 py-0.5 text-xs font-medium bg-red-100 text-red-700 rounded-full">
+                                                                Archived
+                                                            </span>
+                                                        ) : (
+                                                            <span className="inline-flex px-2 py-0.5 text-xs font-medium bg-green-100 text-green-700 rounded-full">
+                                                                Active
+                                                            </span>
+                                                        )}
+
+                                                        <span
+                                                            className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${approvalBadgeClass(doc.approval_status)}`}
+                                                        >
+                                                            {approvalLabel(doc.approval_status)}
+                                                        </span>
+
+                                                        {doc.expires_at && (
+                                                            <span
+                                                                className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${
+                                                                    isExpiredDate(doc.expires_at)
+                                                                        ? 'bg-amber-100 text-amber-700'
+                                                                        : 'bg-gray-100 text-gray-700'
+                                                                }`}
+                                                            >
+                                                                Expires: {formatDate(doc.expires_at)}
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 </div>
                                             </div>
                                         </td>
