@@ -25,6 +25,9 @@ jobs:
           extensions: pdo_pgsql
           tools: composer:v2
 
+      - name: Verify PHP version
+        run: php -v
+
       - name: Install backend dependencies
         working-directory: backend
         run: composer install --no-interaction --prefer-dist --no-progress --no-dev
@@ -42,6 +45,7 @@ jobs:
   deploy_backend_vercel:
     name: Deploy Backend (Vercel)
     runs-on: ubuntu-latest
+    if: ${{ always() }}
     needs: migrate_supabase
     outputs:
       deployment_url: ${{ steps.deploy_backend.outputs.deployment_url }}
@@ -83,6 +87,7 @@ jobs:
   deploy_frontend_vercel:
     name: Deploy Frontend (Vercel)
     runs-on: ubuntu-latest
+    if: ${{ always() }}
     needs: deploy_backend_vercel
     outputs:
       deployment_url: ${{ steps.deploy_frontend.outputs.deployment_url }}
@@ -124,6 +129,7 @@ jobs:
   publish_deploy_urls:
     name: Publish Deploy URLs
     runs-on: ubuntu-latest
+    if: ${{ always() }}
     needs:
       - deploy_backend_vercel
       - deploy_frontend_vercel
