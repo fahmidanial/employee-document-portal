@@ -26,7 +26,9 @@ return Application::configure(basePath: dirname(__DIR__))
         ArchiveExpiredDocumentsCommand::class,
     ])
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        $middleware->validateCsrfTokens(except: [
+            '/login',
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->render(function (ValidationException $e, Request $request) {

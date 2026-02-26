@@ -14,6 +14,14 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 
+// Failsafe for missing v1 prefix
+Route::match(['get', 'post'], '/login', function () {
+    return response()->json([
+        'message' => 'Endpoint moved to /api/v1/login. Please update your frontend environment variables to hit the versioned API.',
+        'error' => 'Endpoint Mismatch (Missing v1)'
+    ], 404);
+});
+
 Route::prefix('v1')->group(function () {
     // Public routes
     Route::post('/register', [AuthController::class, 'register']);
