@@ -43,6 +43,8 @@ jobs:
     name: Deploy Backend (Vercel)
     runs-on: ubuntu-latest
     needs: migrate_supabase
+    outputs:
+      deployment_url: ${{ steps.deploy_backend.outputs.deployment_url }}
     env:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID_BACKEND }}
@@ -67,13 +69,23 @@ jobs:
         run: vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
 
       - name: Deploy backend
+        id: deploy_backend
         working-directory: backend
-        run: vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }}
+        run: |
+          DEPLOYMENT_URL=$(vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }} --yes 2>&1 | grep -Eo 'https://[^ ]+\.vercel\.app' | tail -n 1)
+          if [ -z "$DEPLOYMENT_URL" ]; then
+            echo "Failed to capture backend deployment URL"
+            exit 1
+          fi
+          echo "deployment_url=$DEPLOYMENT_URL" >> "$GITHUB_OUTPUT"
+          echo "Backend deployment: $DEPLOYMENT_URL"
 
   deploy_frontend_vercel:
     name: Deploy Frontend (Vercel)
     runs-on: ubuntu-latest
     needs: deploy_backend_vercel
+    outputs:
+      deployment_url: ${{ steps.deploy_frontend.outputs.deployment_url }}
     env:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID_FRONTEND }}
@@ -98,5 +110,38 @@ jobs:
         run: vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
 
       - name: Deploy frontend
+        id: deploy_frontend
         working-directory: frontend
-        run: vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }}
+        run: |
+          DEPLOYMENT_URL=$(vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }} --yes 2>&1 | grep -Eo 'https://[^ ]+\.vercel\.app' | tail -n 1)
+          if [ -z "$DEPLOYMENT_URL" ]; then
+            echo "Failed to capture frontend deployment URL"
+            exit 1
+          fi
+          echo "deployment_url=$DEPLOYMENT_URL" >> "$GITHUB_OUTPUT"
+          echo "Frontend deployment: $DEPLOYMENT_URL"
+
+  publish_deploy_urls:
+    name: Publish Deploy URLs
+    runs-on: ubuntu-latest
+    needs:
+      - deploy_backend_vercel
+      - deploy_frontend_vercel
+    steps:
+      - name: Print URLs
+        run: |
+          echo "Backend deployment URL: ${{ needs.deploy_backend_vercel.outputs.deployment_url }}"
+          echo "Frontend deployment URL: ${{ needs.deploy_frontend_vercel.outputs.deployment_url }}"
+          echo "Backend alias URL: https://employee-portal-backend-black.vercel.app"
+          echo "Frontend alias URL: https://employee-portal-web.vercel.app"
+
+      - name: Add workflow summary
+        run: |
+          {
+            echo "## Production Deployment URLs"
+            echo ""
+            echo "- Backend deployment: \`${{ needs.deploy_backend_vercel.outputs.deployment_url }}\`"
+            echo "- Frontend deployment: \`${{ needs.deploy_frontend_vercel.outputs.deployment_url }}\`"
+            echo "- Backend alias: \`https://employee-portal-backend-black.vercel.app\`"
+            echo "- Frontend alias: \`https://employee-portal-web.vercel.app\`"
+          } >> "$GITHUB_STEP_SUMMARY"
