@@ -1,0 +1,34 @@
+{
+    "version": 2,
+    "functions": {
+        "api/index.php": {
+            "runtime": "vercel-php@0.7.2"
+        }
+    },
+    "routes": [
+        {
+            "src": "/api/v1/documents/(.*)/download",
+            "dest": "/api/index.php"
+        },
+        {
+            "src": "/api/v1/documents/(.*)/preview",
+            "dest": "/api/index.php"
+        },
+        {
+            "src": "/api(.*)",
+            "dest": "/api/index.php"
+        },
+        {
+            "src": "/(.*)",
+            "dest": "/api/index.php"
+        }
+    ],
+    "env": {
+        "APP_NAME": "Employee Document Portal",
+        "APP_ENV": "production",
+        "APP_DEBUG": "false",
+        "LOG_CHANNEL": "stderr",
+        "SESSION_DRIVER": "cookie",
+        "CACHE_STORE": "database"
+    }
+}
