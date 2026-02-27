@@ -1,114 +1,169 @@
 # Employee Document Portal
 
-Build a full-stack document management system where employees can access company documents based on their role and department. The system enables managers to upload documents, employees to search and download them, and administrators to manage the entire system.
+A full-stack document management system where employees can access company documents based on their role and department. Managers upload documents, employees search and download them, and administrators manage the entire system.
 
-# Business Context
+## 🌐 Live URLs
 
-ABC Corporation has 200+ employees across 5 departments experiencing:
-1. Security risks from improper document access
-2. Time wasted searching for documents
-3. Version confusion from scattered files
-4. No audit trail of document access
-Your solution will centralize document management with proper access control and searchability.
+| Service | URL |
+|---------|-----|
+| Frontend | [employee-portal-web.vercel.app](https://employee-portal-web.vercel.app) |
+| Backend API | [employee-portal-backend-black.vercel.app](https://employee-portal-backend-black.vercel.app) |
 
-# 🚀 Backend (Laravel 12)
+---
+
+## 📐 Architecture
+
+```
+┌────────────┐       ┌──────────────────┐       ┌─────────────┐
+│  Frontend  │  ───► │  Backend API     │  ───► │  Supabase   │
+│  React     │       │  Laravel (PHP)   │       │  PostgreSQL │
+│  Vite      │       │  Sanctum Auth    │       │             │
+│  Vercel    │       │  Vercel          │       │             │
+└────────────┘       └──────────────────┘       └─────────────┘
+```
+
+| Layer | Technology | Hosting |
+|-------|-----------|---------|
+| Frontend | React 19, Vite, Tailwind CSS, Axios | Vercel (Static) |
+| Backend | Laravel 12, Sanctum, PHP 8.4 | Vercel (Serverless PHP) |
+| Database | PostgreSQL | Supabase |
+| CI/CD | GitHub Actions | Automatic on push to `main` |
+
+---
+
+## 🚀 Backend (Laravel 12)
 
 The backend provides a secure REST API with RBAC, document management, and advanced search/filtering.
 
-### 🛠️ Tech Stack
-- **Framework:** Laravel 12
-- **Authentication:** Laravel Sanctum
-- **Database:** PostgreSQL
-- **Data Seeding:** Custom localized data using [Faker](https://fakerphp.org/).
-- **Dummy Files:** Dummy files are stored in the `storage/app/public` directory. You can use [File Examples](https://file-examples.com/) to generate dummy files.
-- **Server:** Recommended to use [Laravel Herd](https://herd.laravel.com/).
+### 📦 Local Setup
+```bash
+cd backend
+composer install
+cp .env.example .env
+php artisan key:generate
+php artisan migrate --seed
+php artisan serve
+```
 
-### 📦 Setup & Installation
-1. `cd backend`
-2. `composer install`
-3. `cp .env.example .env` (Configure your database)
-4. `php artisan migrate --seed`
-5. `php artisan key:generate`
-5. Serve using Laravel Herd or `php artisan serve`.
+> **Note:** Default database is SQLite. To use PostgreSQL, update `DB_CONNECTION` and `DB_*` fields in `.env`.
 
 ### 🔍 Testing with Bruno
-We use **Bruno** for API testing. The collection is located in `/bruno`.
-1. Open the `/bruno` folder in [Bruno](https://www.usebruno.com/).
-2. Select the `Local` environment.
-3. Start with **Auth / Login Admin** to authenticate.
+We use **Bruno** for API testing. The collection is in `/bruno`.
+1. Open `/bruno` in [Bruno](https://www.usebruno.com/)
+2. Select the `Local` environment
+3. Start with **Auth / Login Admin** to authenticate
 
 ### 🛣️ API Endpoints
 
 #### Authentication
 | Method | Endpoint | Description |
-| :--- | :--- | :--- |
+|:---|:---|:---|
 | `POST` | `/api/v1/register` | Register new user |
 | `POST` | `/api/v1/login` | Login and get token |
 | `POST` | `/api/v1/logout` | Revoke current token |
 | `GET` | `/api/v1/user` | Get authenticated user info |
-| `PATCH` | `/api/v1/user/password` | Update authenticated user password |
+| `PATCH` | `/api/v1/user/password` | Update password |
 
 #### Documents
 | Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/api/v1/documents` | List docs (Search, Filter, Sort & Pagination) |
+|:---|:---|:---|
+| `GET` | `/api/v1/documents` | List docs (search, filter, sort, pagination) |
 | `GET` | `/api/v1/documents/{id}` | Get document details |
-| `POST` | `/api/v1/documents` | Upload/Create document |
+| `POST` | `/api/v1/documents` | Upload/create document |
 | `PATCH` | `/api/v1/documents/{id}` | Update metadata |
 | `DELETE` | `/api/v1/documents/{id}` | Delete document |
-| `GET` | `/api/v1/documents/{id}/download` | Download file & inc counter |
-| `GET` | `/api/v1/documents/{id}/preview` | Preview supported documents inline in browser |
+| `GET` | `/api/v1/documents/{id}/download` | Download file |
+| `GET` | `/api/v1/documents/{id}/preview` | Preview inline in browser |
 
 #### Dashboard
 | Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/api/v1/dashboard/stats` | Get document and download statistics |
-| `GET` | `/api/v1/dashboard/activities` | Get recent document activity feed |
+|:---|:---|:---|
+| `GET` | `/api/v1/dashboard/stats` | Document and download statistics |
+| `GET` | `/api/v1/dashboard/activities` | Recent activity feed |
 
 #### Master Data
 | Method | Endpoint | Description |
-| :--- | :--- | :--- |
+|:---|:---|:---|
 | `GET` | `/api/v1/departments` | List all departments |
 | `GET` | `/api/v1/categories` | List document categories |
 
----
-
-# 💻 Frontend (React + Vite)
-
-A modern React application built with Vite and Tailwind CSS.
-
-### 🛠️ Tech Stack
-- **Framework:** ReactJS
-- **Build Tool:** Vite
-- **Styling:** Tailwind CSS
-- **API Client:** Axios
-
-### 📦 Setup & Installation
-1. `cd frontend`
-2. `npm install`
-3. Convert `.env.example` to `.env`:
-   ```bash
-   cp .env.example .env
-   ```
-4. Update `VITE_API_URL` in `.env` if your backend URL is different (e.g., `https://backend.test/api/v1`).
-5. `npm run dev`
+#### Admin
+| Method | Endpoint | Description |
+|:---|:---|:---|
+| `GET` | `/api/v1/users` | List all users |
+| `POST` | `/api/v1/users` | Create user |
+| `PATCH` | `/api/v1/users/{id}` | Update user |
+| `DELETE` | `/api/v1/users/{id}` | Delete user |
 
 ---
 
-# ✨ Core Features
-- **RBAC:** Secure access for Admin, Manager, and Employee.
-- **Search & Filter:** Combined AND logic for partial title/desc search and metadata filtering.
-- **Secure Downloads:** Incrementing counters and authorized file streaming.
-- **Enhanced UX:** Document preview, dashboard insights, profile/password management, sorting, and pagination.
+## 💻 Frontend (React + Vite)
 
-## 🏆 Bonus Features
+A modern React SPA with Tailwind CSS styling and Axios for API communication.
 
-### Level 1 (+5 points each)
-1. Document preview in browser
-2. Download statistics dashboard with charts
-3. Recent activity feed on dashboard
-4. User profile page with password update
-5. Sort documents by name, date, downloads, size
-6. Pagination (20 documents per page)
+### 📦 Local Setup
+```bash
+cd frontend
+npm install
+cp .env.example .env       # Set VITE_API_URL to your backend URL
+npm run dev
+```
 
+### Pages
+| Route | Access | Description |
+|-------|--------|-------------|
+| `/login` | Public | Login page |
+| `/dashboard` | All roles | Stats and activity feed |
+| `/documents` | All roles | Document list with search/filter |
+| `/documents/upload` | Manager+ | Upload new document |
+| `/documents/:id` | All roles | Document details and preview |
+| `/profile` | All roles | Profile and password management |
+| `/admin/users` | Admin only | User management |
+| `/admin/categories` | Admin only | Category management |
 
+---
+
+## ✨ Core Features
+
+- **RBAC** — Secure access for Admin, Manager, and Employee roles
+- **Search & Filter** — Partial title/description search with metadata filtering
+- **Secure Downloads** — Authorized file streaming with download counters
+- **Document Preview** — Inline preview for PDF and image files
+- **Dashboard** — Statistics charts and recent activity feed
+- **Profile Management** — Password update for authenticated users
+- **Sorting & Pagination** — Sort by name, date, downloads, size (20 per page)
+
+---
+
+## 🚢 Deployment
+
+This project uses **automated CI/CD** via GitHub Actions. Every push to `main` triggers:
+
+1. **Database Migration** → Supabase PostgreSQL
+2. **Backend Deploy** → Vercel (Laravel PHP serverless)
+3. **Frontend Deploy** → Vercel (React static files)
+
+Backend and frontend deploy **in parallel** for faster pipelines.
+
+👉 **Full deployment guide:** [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md)
+
+### Quick Reference — GitHub Secrets Required
+
+| Secret | Purpose |
+|--------|---------|
+| `VERCEL_TOKEN` | Vercel API authentication |
+| `VERCEL_ORG_ID` | Vercel team/org identifier |
+| `VERCEL_PROJECT_ID_BACKEND` | Vercel backend project ID |
+| `VERCEL_PROJECT_ID_FRONTEND` | Vercel frontend project ID |
+| `BACKEND_APP_KEY` | Laravel encryption key |
+| `SUPABASE_DIRECT_URL` | PostgreSQL connection string |
+
+---
+
+## 🔐 Default Credentials
+
+After seeding the database:
+
+| Role | Email | Password |
+|------|-------|----------|
+| Admin | `admin@example.com` | `password` |
