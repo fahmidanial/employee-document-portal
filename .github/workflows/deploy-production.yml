@@ -45,7 +45,7 @@ jobs:
   deploy_backend_vercel:
     name: Deploy Backend (Vercel)
     runs-on: ubuntu-latest
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: migrate_supabase
     outputs:
       deployment_url: ${{ steps.deploy_backend.outputs.deployment_url }}
@@ -87,8 +87,8 @@ jobs:
   deploy_frontend_vercel:
     name: Deploy Frontend (Vercel)
     runs-on: ubuntu-latest
-    if: ${{ always() }}
-    needs: deploy_backend_vercel
+    if: ${{ !cancelled() }}
+    needs: migrate_supabase
     outputs:
       deployment_url: ${{ steps.deploy_frontend.outputs.deployment_url }}
     env:
@@ -129,7 +129,7 @@ jobs:
   publish_deploy_urls:
     name: Publish Deploy URLs
     runs-on: ubuntu-latest
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs:
       - deploy_backend_vercel
       - deploy_frontend_vercel
