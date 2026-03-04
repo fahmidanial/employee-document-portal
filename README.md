@@ -48,8 +48,6 @@
 
     - perlu sembunyikan field yang tidak diperlukan oleh frontend (`email_verified_at`, `created_at`, `updated_at`)
 
-    - 
-
 
     
 
